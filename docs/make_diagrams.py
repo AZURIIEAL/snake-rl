@@ -357,7 +357,626 @@ def dependencies():
     d.save()
 
 
+# Positions from one game by the trained agent (models/snake after 15 million moves), with the
+# probabilities and value it gave: (apples eaten, body from head to tail, apple, [up, right, down, left], value).
+# The agent isn't in git, so they're kept here rather than recomputed.
+DECISIONS = [
+    (9, [15, 14, 26, 38, 39, 51, 52, 53, 54, 55, 56, 57], 129, [.005, .898, .097, 0], 8.15),
+    (18, [57, 69, 81, 93, 105, 117, 129, 141, 140, 139, 138, 137, 136, 135, 134, 133, 121, 109, 97, 85, 73],
+     108, [.775, .002, 0, .223], 6.98),
+    (13, [41, 42, 43, 44, 45, 33, 34, 22, 23, 11, 10, 9, 21, 20, 32, 31], 111, [0, 0, .569, .43], 8.07),
+    (24, [24, 12, 13, 14, 26, 27, 28, 40, 52, 64, 76, 88, 100, 101, 89, 90, 78, 66, 54, 55, 56, 57, 45, 44,
+          32, 31, 19], 11, [0, .133, .867, 0], 6.54),
+]
+
+
+def decision():
+    from collections import deque
+    from rl.env import observe
+
+    scene = 5.0
+    total = scene * len(DECISIONS)
+    d = Diagram("decision", 880, 470, total,
+                "The grid becomes 720 numbers, and the network gives a probability for each move and a value for the position")
+    mid = 214
+    names = ["up", "right", "down", "left"]
+    layer_colors = [BLUE, GOLD, HEAD, "#c48bff", APPLE]
+    layer_names = ["body", "clears", "head", "tail", "apple"]
+    d.css.append(".bar{transform-box:fill-box;transform-origin:left center}")
+
+    # Headings
+    for x, words in ((110, "The grid"), (272, "5 layers"), (406, "720 numbers"), (552, "Neural network"),
+                     (758, "Policy head")):
+        d.text(x, 52, words, 16, TEXT, weight=600)
+    d.text(758, 72, "what should I do?", 13)
+    for top_, height in ((106, 236), (352, 92)):
+        d.back.append(f'<rect x="640" y="{top_}" width="236" height="{height}" rx="14" fill="{PANEL}" fill-opacity=".45" '
+                      f'stroke="{TILE}" stroke-width="1.5"/>')
+    d.text(656, 380, "Value head", 16, TEXT, "start", 600)
+    d.text(656, 401, "how good is this position?", 13, anchor="start")
+    d.text(656, 421, "only used in training", 13, anchor="start")
+
+    # The board, layers and numbers, drawn empty; each scene fills in its own cells
+    cell, left, top = 15, 20, mid - 90
+    d.back.append(f'<defs><pattern id="board" width="{2 * cell}" height="{2 * cell}" patternUnits="userSpaceOnUse">'
+                  f'<rect width="{2 * cell}" height="{2 * cell}" fill="#1b2336"/><rect width="{cell}" height="{cell}" fill="{TILE}"/>'
+                  f'<rect x="{cell}" y="{cell}" width="{cell}" height="{cell}" fill="{TILE}"/></pattern>'
+                  f'<pattern id="small" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="3.2" height="3.2" fill="{TILE}"/></pattern>'
+                  f'<pattern id="flat" width="5" height="5" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="{TILE}"/></pattern></defs>')
+    d.back.append(f'<rect x="{left}" y="{top}" width="{12 * cell}" height="{12 * cell}" fill="url(#board)"/>')
+    spot = lambda i: (left + (i % 12 + .5) * cell, top + (i // 12 + .5) * cell)
+    lx, ltop = 230, [74 + 58 * k for k in range(5)]
+    for k in range(5):
+        d.back.append(f'<rect x="{lx}" y="{ltop[k]}" width="48" height="48" fill="url(#small)" transform="translate(.4 .4)"/>')
+        d.text(lx + 56, ltop[k] + 28, layer_names[k], 12, layer_colors[k], anchor="start")
+    fx, ftop, per_row = 356, mid - 90, 20
+    d.back.append(f'<rect x="{fx}" y="{ftop}" width="100" height="180" fill="url(#flat)"/>')
+    d.text(406, ftop + 202, "5 x 12 x 12", 13)
+
+    # The network: a sketch, the real one is in network.svg
+    columns = [(492, [mid + 26 * (j - 2) for j in range(5)]), (532, [mid + 24 * (j - 3) for j in range(7)]),
+               (572, [mid + 24 * (j - 3) for j in range(7)]), (612, [mid + 50 * (j - 1.5) for j in range(4)])]
+    value_y = 397
+    for (xa, ya), (xb, yb) in zip(columns[:3] + columns[2:3], columns[1:] + [(612, [value_y])]):
+        for a in ya:
+            for b in yb:
+                d.back.append(f'<path d="M{xa} {a}L{xb} {b}" stroke="{LINE}" stroke-opacity=".45" stroke-width="1"/>')
+    d.back.append(f'<path d="M618 {value_y}H640" stroke="{LINE}" stroke-width="1.5"/>')
+    for x, ys in columns + [(612, [value_y])]:
+        for y in ys:
+            d.front.append(f'<circle cx="{x}" cy="{y:g}" r="6" fill="{PANEL}" stroke="{BLUE}" stroke-opacity=".8" stroke-width="1.5"/>')
+    d.text(512, mid + 126, "3 conv layers,", 13)
+    d.text(512, mid + 144, "256 units", 13)
+
+    # The four moves, one row each, lined up with the network's outputs
+    rows = columns[-1][1]
+    for action, y in enumerate(rows):
+        d.back.append(f'<path d="M618 {y:g}H650" stroke="{LINE}" stroke-width="1.5"/>')
+        key = f'<rect x="654" y="{y - 14:g}" width="28" height="28" rx="7" fill="{PANEL}" stroke="{LINE}" stroke-width="1.5"/>'
+        arrow = f'<path d="M0 -6L6 5H-6Z" fill="{MUTED}" transform="translate(668 {y:g}) rotate({90 * action})"/>'
+        d.front.append(key + arrow)
+        d.text(690, y + 5, names[action], 13, TEXT, anchor="start")
+        d.back.append(f'<rect x="736" y="{y - 6:g}" width="90" height="12" rx="6" fill="{TILE}"/>')
+
+    # Connectors, with a snake running along each in every scene
+    starts = [k * scene for k in range(len(DECISIONS))]
+    d.edge([(204, mid), (224, mid)], [(t + .3, t + .8) for t in starts])
+    d.edge([(330, mid), (350, mid)], [(t + 1.1, t + 1.6) for t in starts])
+    d.edge([(462, mid), (482, mid)], [(t + 1.9, t + 2.4) for t in starts])
+    # A pulse through the network, column by column
+    for c, (x, ys) in enumerate(columns[:3]):
+        cls = d.lit([(t + 2.3 + .25 * c, t + 2.5 + .25 * c) for t in starts], .08, .3)
+        dots = "".join(f'<circle cx="{x}" cy="{y:g}" r="6"/>' for y in ys)
+        d.front.append(f'<g class="{cls}" opacity="0" fill="{HEAD}" fill-opacity=".55" stroke="{HEAD}" stroke-width="1.5">{dots}</g>')
+
+    for k, (score, body, apple, probs, value) in enumerate(DECISIONS):
+        t0 = starts[k]
+        game = make_game()
+        game.body, game.occupied, game.apple = deque(body), set(body), apple
+        legal, layers = game.legal_moves(), observe(game)
+        choice = max(range(4), key=lambda a: probs[a])
+        parts = []
+
+        # The board
+        path = "M" + "L".join(f"{x:g} {y:g}" for x, y in map(spot, reversed(body)))
+        hx, hy = spot(body[0])
+        ax, ay = spot(apple)
+        parts.append(f'<circle cx="{ax:g}" cy="{ay:g}" r="5.5" fill="{APPLE}"/>'
+                     f'<path d="{path}" fill="none" stroke="#3a9fbd" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>'
+                     f'<circle cx="{hx:g}" cy="{hy:g}" r="6.5" fill="{HEAD}"/>')
+        parts.append(f'<text x="110" y="{top + 12 * cell + 26}" font-size="13" fill="{MUTED}" text-anchor="middle">'
+                     f'{score} apples eaten</text>')
+
+        # The layers and the flat list share the same numbers
+        layer_cells, flat_cells = [], []
+        for c in range(5):
+            values = layers[c].reshape(-1)
+            peak = values.max() or 1
+            for i in map(int, values.nonzero()[0]):
+                shade = .35 + .65 * values[i] / peak
+                layer_cells.append(f'<rect x="{lx + .4 + 4 * (i % 12)}" y="{ltop[c] + .4 + 4 * (i // 12)}" width="3.2" height="3.2" '
+                             f'fill="{layer_colors[c]}" opacity="{shade:.2f}"/>')
+                j = c * 144 + i
+                flat_cells.append(f'<rect x="{fx + 5 * (j % per_row)}" y="{ftop + 5 * (j // per_row)}" width="4" height="4" '
+                                  f'fill="{layer_colors[c]}" opacity="{shade:.2f}"/>')
+        parts.append(f'<g class="{d.lit([(t0 + .7, t0 + scene - .5)], .3, .05)}" opacity="0">' + "".join(layer_cells) + "</g>")
+        parts.append(f'<g class="{d.lit([(t0 + 1.5, t0 + scene - .5)], .3, .05)}" opacity="0">' + "".join(flat_cells) + "</g>")
+
+        # The probabilities
+        for action, y in enumerate(rows):
+            p = probs[action]
+            if not legal[action]:
+                words = f'<text x="781" y="{y + 4:g}" font-size="11" fill="{APPLE}" text-anchor="middle" font-weight="600">BLOCKED</text>'
+                parts.append(f'<g class="{d.lit([(t0 + 2.9, t0 + scene - .5)], .2, .05)}" opacity="0">'
+                             f'<rect x="736" y="{y - 6:g}" width="90" height="12" rx="6" fill="#4a2029"/>{words}</g>')
+                label = "0"
+            else:
+                grow = d.animate([(0, "transform:scaleX(0)"), (t0 + 2.9, "transform:scaleX(0)"),
+                                  (t0 + 3.6, "transform:scaleX(1)"), (t0 + scene - .1, "transform:scaleX(1)"),
+                                  (t0 + scene - .05, "transform:scaleX(0)"), (total, "transform:scaleX(0)")],
+                                 timing="ease-out")
+                color = HEAD if action == choice else BLUE
+                if p > 0:
+                    parts.append(f'<rect class="bar {grow}" x="736" y="{y - 6:g}" width="{max(90 * p, 3):.1f}" height="12" rx="6" fill="{color}"/>')
+                label = f"{p:.2f}" if p >= .01 else "&lt;0.01" if p > 0 else "0.00"
+            parts.append(f'<text class="{d.lit([(t0 + 3.2, t0 + scene - .5)], .3, .05)}" opacity="0" x="834" y="{y + 5:g}" '
+                         f'font-size="13" fill="{TEXT if legal[action] else APPLE}">{label}</text>')
+            # How sure the network is shows in its output node too
+            if p > 0:
+                parts.append(f'<circle class="{d.lit([(t0 + 3.0, t0 + scene - .5)], .2, .05)}" opacity="0" cx="612" cy="{y:g}" r="6" '
+                             f'fill="{HEAD}" fill-opacity="{.2 + .8 * p:.2f}"/>')
+
+        # The value head's estimate
+        parts.append(f'<g class="{d.lit([(t0 + 3.0, t0 + scene - .5)], .3, .05)}" opacity="0">'
+                     f'<circle cx="612" cy="{value_y}" r="6" fill="{GOLD}"/>'
+                     f'<text x="862" y="383" font-size="24" fill="{GOLD}" text-anchor="end" font-weight="600">'
+                     f'+{value:.1f}</text></g>')
+
+        # The choice: its row lights up, and the snake is shown where it goes
+        y = rows[choice]
+        nx, ny = spot(game.neighbours[body[0]][choice])
+        pick = d.lit([(t0 + 3.8, t0 + scene - .5)], .25, .05)
+        parts.append(f'<g class="{pick}" opacity="0">'
+                     f'<rect x="646" y="{y - 20:g}" width="226" height="40" rx="10" fill="none" stroke="{HEAD}" stroke-width="2"/>'
+                     f'<rect x="654" y="{y - 14:g}" width="28" height="28" rx="7" fill="{HEAD}"/>'
+                     f'<path d="M0 -6L6 5H-6Z" fill="{BACKDROP}" transform="translate(668 {y:g}) rotate({90 * choice})"/>'
+                     f'<text x="758" y="327" font-size="16" fill="{HEAD}" text-anchor="middle" font-weight="600">'
+                     f'go {names[choice]}</text>'
+                     f'<path d="M{hx:g} {hy:g}L{nx:g} {ny:g}" stroke="{HEAD}" stroke-width="3" stroke-dasharray="3 3"/>'
+                     f'<circle cx="{nx:g}" cy="{ny:g}" r="6" fill="none" stroke="{HEAD}" stroke-width="2"/></g>')
+        d.front.append(f'<g class="{d.lit([(t0, t0 + scene - .5)], .3, .4)}" opacity="0">' + "".join(parts) + "</g>")
+
+    d.text(20, 426, "Real positions, probabilities and values from the trained agent.", 13, anchor="start")
+    d.text(20, 446, "Blocked moves always get 0, and the agent goes the most likely way.", 13, anchor="start")
+    d.save()
+
+
+# The start of a game by the trained agent: its seed and first moves (0 up, 1 right, 2 down, 3 left).
+# rules.py replays them, so the apples land where they did.
+HERO_SEED = 1000
+HERO_MOVES = (
+    "2333232300000001222221121010000303011111112222222230000303303222222323230010100001010112323233333321"
+    "1111111232323230003030011111112222230000333301111100003333332222222222300000030332222222211111111110"
+    "0010000000033333333333222222221122211111111100000303330110333333011003233222112332321222111111111000"
+    "0000000333333333332111111112222230333323332222211111111111000000000003333223003333332221232112332211"
+    "22211111111100000330"
+)
+
+
+def hero():
+    from collections import deque
+
+    tick = 1 / 14  # seconds per move
+    moves = [int(m) for m in HERO_MOVES]
+    play = tick * len(moves)
+    total = play + 2.2
+    d = Diagram("hero", 560, 652, total, "The trained agent playing Snake")
+    cell, left, top = 40, 40, 140
+    d.css.append(".grow{transform-box:fill-box;transform-origin:left center}"
+                 ".pop{transform-box:fill-box;transform-origin:center}")
+
+    # Replay the game
+    game = make_game(seed=HERO_SEED)
+    route = list(reversed(game.body))
+    lengths, apples, scores = [len(game.body)], [], [0]
+    apple_since = 0.0
+    for i, action in enumerate(moves, 1):
+        apple = game.apple
+        ate = game.step(action)
+        assert not game.over, "the recorded game ends early"
+        route.append(game.body[0])
+        lengths.append(len(game.body))
+        if ate:
+            apples.append((apple, apple_since, i * tick))
+            apple_since = i * tick
+            scores.append(i * tick)
+    apples.append((game.apple, apple_since, None))
+    spot = lambda i: (left + (i % 12 + .5) * cell, top + (i // 12 + .5) * cell)
+
+    # Header
+    d.text(40, 62, "SNAKE", 28, TEXT, "start", 700)
+    d.text(40, 88, "Played by the trained agent", 14, anchor="start")
+    d.text(520, 50, "APPLES", 12, anchor="end", extra=' letter-spacing="1"')
+    d.back.append(f'<rect x="40" y="104" width="480" height="5" rx="2.5" fill="{TILE}"/>')
+    bar = [(0, f"transform:scaleX({3 / 144:.4f})")]
+    for score, t in enumerate(scores[1:], 1):
+        bar += [(t - .001, bar[-1][1]), (t + .25, f"transform:scaleX({(3 + score) / 144:.4f})")]
+    bar += [(play + 1.4, bar[-1][1]), (play + 1.9, f"transform:scaleX({3 / 144:.4f})"), (total, bar[0][1])]
+    d.front.append(f'<rect class="grow {d.animate(bar, timing="ease-out")}" x="40" y="104" width="480" height="5" rx="2.5" fill="{HEAD}"/>')
+    for score, start in enumerate(scores):
+        end = scores[score + 1] if score + 1 < len(scores) else play + 1.9
+        frames = [(0, f"opacity:{int(score == 0)}"), (start, "opacity:1"), (end, "opacity:0"), (total, f"opacity:{int(score == 0)}")]
+        d.front.append(f'<text class="{d.animate(frames, timing="step-end")}" opacity="{int(score == 0)}" x="520" y="86" '
+                       f'font-size="30" fill="{HEAD}" text-anchor="end" font-weight="700">{score}</text>')
+
+    # The board
+    d.back.append(f'<defs><pattern id="tiles" width="{2 * cell}" height="{2 * cell}" patternUnits="userSpaceOnUse" x="{left}" y="{top}">'
+                  f'<rect width="{2 * cell}" height="{2 * cell}" fill="#1b2336"/><rect width="{cell}" height="{cell}" fill="{TILE}"/>'
+                  f'<rect x="{cell}" y="{cell}" width="{cell}" height="{cell}" fill="{TILE}"/></pattern>'
+                  f'<radialGradient id="glow"><stop offset="0" stop-color="{APPLE}" stop-opacity=".55"/>'
+                  f'<stop offset="1" stop-color="{APPLE}" stop-opacity="0"/></radialGradient></defs>')
+    d.back.append(f'<rect x="{left - 16}" y="{top - 16}" width="{12 * cell + 32}" height="{12 * cell + 32}" rx="20" fill="{PANEL}"/>')
+    d.back.append(f'<rect x="{left}" y="{top}" width="{12 * cell}" height="{12 * cell}" rx="10" fill="url(#tiles)"/>')
+    show = d.lit([(0, play + 1.4)], .3, .5)
+    scene = []
+
+    # Apples, each with a glow, and a ring when it's eaten
+    breathe = d.animate([(0, "transform:scale(.8)"), (.6, "transform:scale(1.15)"), (1.2, "transform:scale(.8)")], 1.2, "ease-in-out")
+    for at, since, eaten in apples:
+        x, y = spot(at)
+        until = eaten if eaten is not None else total
+        first = since == 0
+        frames = [(0, f"opacity:{int(first)}"), (since, "opacity:1"), (until, "opacity:0" if eaten else "opacity:1"),
+                  (total, f"opacity:{int(first or not eaten)}")]
+        scene.append(f'<g class="{d.animate(frames, timing="step-end")}" opacity="{int(first)}">'
+                     f'<circle class="pop {breathe}" cx="{x:g}" cy="{y:g}" r="24" fill="url(#glow)"/>'
+                     f'<circle cx="{x:g}" cy="{y + 2:g}" r="12" fill="{APPLE}"/>'
+                     f'<circle cx="{x - 4:g}" cy="{y - 2:g}" r="3.5" fill="#fff" fill-opacity=".45"/>'
+                     f'<path d="M{x:g} {y - 9:g}q2 -6 8 -7q-1 6 -8 7z" fill="{HEAD}"/></g>')
+        if eaten:
+            ring = d.animate([(0, "opacity:0;transform:scale(.5)"), (eaten - .001, "opacity:0;transform:scale(.5)"),
+                              (eaten, "opacity:1;transform:scale(.5)"), (eaten + .45, "opacity:0;transform:scale(1.9)"),
+                              (total, "opacity:0;transform:scale(.5)")], timing="ease-out")
+            scene.append(f'<circle class="pop {ring}" opacity="0" cx="{x:g}" cy="{y:g}" r="16" fill="none" stroke="{GOLD}" stroke-width="3"/>')
+
+    # The snake: the route it takes, showing only the stretch it covers at each moment.
+    # Layers from tail to head give it the game's blue-to-green colouring.
+    path = "M" + "L".join(f"{x:g} {y:g}" for x, y in map(spot, route))
+    gap = cell * (len(route) + 20)
+    start = lengths[0] - 1  # where the head starts in the route
+    layers = ((1, 34, "#0a1a2b", "round"), (1, 28, TAIL, "round"), (.75, 28, "#3192c4", "butt"), (.5, 28, "#3fadb6", "butt"),
+              (.3, 28, "#4fd3a6", "butt"), (.12, 30, HEAD, "round"))
+    for share, width, color, cap in layers:
+        frames = []
+        for i, length in enumerate(lengths):
+            front = cell * (start + i)
+            size = max(cell * (length - 1) * share, 1)
+            frames.append((i * tick, f"stroke-dasharray:{size:g}px {gap}px;stroke-dashoffset:{size - front:g}px"))
+        frames += [(total, frames[-1][1])]
+        scene.append(f'<path class="{d.animate(frames)}" d="{path}" fill="none" stroke="{color}" stroke-width="{width}" '
+                     f'stroke-linecap="{cap}" stroke-linejoin="round" style="{frames[0][1]}"/>')
+
+    # Eyes, which follow the head and turn with it
+    angle, frames = 0, []
+    for i in range(len(lengths)):
+        if i:
+            turn = [-90, 0, 90, 180][moves[i - 1]]
+            angle += (turn - angle + 180) % 360 - 180
+        x, y = spot(route[start + i])
+        frames.append((i * tick, f"transform:translate({x:g}px,{y:g}px) rotate({angle}deg)"))
+    frames += [(total, frames[-1][1])]
+    eye = lambda side: (f'<circle cx="3" cy="{8 * side}" r="5.5" fill="#fff"/>'
+                        f'<circle cx="5" cy="{8 * side}" r="2.8" fill="{BACKDROP}"/>')
+    scene.append(f'<g class="{d.animate(frames)}" style="{frames[0][1]}">{eye(-1)}{eye(1)}</g>')
+
+    d.front.append(f'<g class="{show}">' + "".join(scene) + "</g>")
+    d.save()
+
+
+# Filter 49 of the trained agent's first conv layer: 3 x 3 weights for each of the 5 layers, and its bias
+FILTER = [
+    [[.32, .27, .01], [-.04, -.39, -.11], [-.24, -.46, -.37]],
+    [[-.22, .15, .13], [.18, -.02, -.36], [-.11, -.08, -.09]],
+    [[.18, .17, -.14], [.48, -.22, -.69], [-.08, -.03, .11]],
+    [[-.28, -.37, -.18], [.17, -.07, -.01], [-.04, .05, .04]],
+    [[.04, 0, -.03], [.02, .09, -.06], [-.1, .09, .48]],
+]
+FILTER_BIAS = -.01
+
+
+def conv():
+    import numpy as np
+    from collections import deque
+    from rl.env import observe
+
+    score, body, apple, *_ = DECISIONS[0]
+    game = make_game()
+    game.body, game.occupied, game.apple = deque(body), set(body), apple
+    layers = np.pad(observe(game), ((0, 0), (1, 1), (1, 1)))  # the border is the padding, all zeros
+    weights = np.array(FILTER)
+    # The filter at each position: one sum per layer, then all of them plus the bias
+    parts = np.array([[[(layers[c, r:r + 3, k:k + 3] * weights[c]).sum() for c in range(5)]
+                       for k in range(12)] for r in range(12)])
+    sums = parts.sum(2) + FILTER_BIAS
+    out = np.maximum(sums, 0)
+
+    # Most positions go by quickly; at these the animation slows down to show the sums
+    slow = {(1, 4): "beside the head", (4, 5): "on the body", (5, 5): "just below the body", (9, 8): "next to the apple"}
+    quick, pause = .07, 2.6
+    starts, t = {}, .6
+    for r in range(12):
+        for k in range(12):
+            starts[r, k] = t
+            t += pause if (r, k) in slow else quick
+    total = t + 2.4
+    d = Diagram("conv", 880, 548, total, "One filter of the first conv layer sliding over the five layers")
+    d.css.append(".pop{transform-box:fill-box;transform-origin:center}")
+    layer_colors = [BLUE, GOLD, HEAD, "#c48bff", APPLE]
+    layer_names = ["body", "clears", "head", "tail", "apple"]
+
+    def stepper(unit):
+        """A class that jumps to each position in turn: translate by (column, row) x unit."""
+        frames = [(0, "transform:translate(0px,0px)")]
+        for (r, k), s in starts.items():
+            frames.append((s, f"transform:translate({k * unit:g}px,{r * unit:g}px)"))
+        frames.append((total, frames[1][1]))
+        return d.animate(frames, timing="step-end")
+
+    for x, words in ((86, "5 layers"), (203, "What it sees"), (295, "x the filter"), (370, "Each layer"),
+                     (474, "Add up"), (720, "Output: a new layer")):
+        d.text(x, 40, words, 15, TEXT, weight=600)
+    d.text(720, 60, "one number for each position", 13)
+
+    small, zoom, tops = 6, 22, [66 + 84 * c for c in range(5)]
+    move_small = stepper(small)
+    move_zoom = stepper(-zoom)
+    for c in range(5):
+        y0 = tops[c]
+        # The layer, with the padding around it dotted
+        d.back.append(f'<rect x="{56 - small}" y="{y0 - small}" width="{14 * small}" height="{14 * small}" rx="3" fill="none" '
+                      f'stroke="{LINE}" stroke-dasharray="2 3"/>')
+        cells = "".join(f'<rect x="{56 + small * k}" y="{y0 + small * r}" width="{small - .8}" height="{small - .8}" '
+                        f'fill="{layer_colors[c] if layers[c, r + 1, k + 1] else TILE}" '
+                        f'opacity="{.35 + .65 * layers[c, r + 1, k + 1] / layers[c].max() if layers[c, r + 1, k + 1] else 1:.2f}"/>'
+                        for r in range(12) for k in range(12))
+        d.back.append(cells)
+        d.text(44, y0 + 40, layer_names[c], 12, layer_colors[c], "end")
+        d.front.append(f'<rect class="{move_small}" x="{56 - small}" y="{y0 - small}" width="{3 * small}" height="{3 * small}" '
+                       f'fill="none" stroke="{TEXT}" stroke-width="1.5"/>')
+
+        # What the window sees, enlarged: the whole padded layer moves behind a 3 x 3 opening
+        zx, zy = 170, y0 + 3
+        d.back.append(f'<clipPath id="see{c}"><rect x="{zx}" y="{zy}" width="{3 * zoom}" height="{3 * zoom}"/></clipPath>')
+        inside = []
+        for r in range(14):
+            for k in range(14):
+                v = layers[c, r, k]
+                x, y = zx + k * zoom, zy + r * zoom
+                if r in (0, 13) or k in (0, 13):
+                    inside.append(f'<rect x="{x}" y="{y}" width="{zoom - 2}" height="{zoom - 2}" fill="{BACKDROP}"/>')
+                elif v:
+                    inside.append(f'<rect x="{x}" y="{y}" width="{zoom - 2}" height="{zoom - 2}" fill="{layer_colors[c]}" '
+                                  f'opacity="{.35 + .65 * v / layers[c].max():.2f}"/>'
+                                  f'<text x="{x + 10}" y="{y + 14}" font-size="9" fill="{BACKDROP}" text-anchor="middle" '
+                                  f'font-weight="700">{"1" if v == 1 else f"{v:.2f}"[1:]}</text>')
+        tiles = "".join(f'<rect x="{zx + k * zoom}" y="{zy + r * zoom}" width="{zoom - 2}" height="{zoom - 2}" fill="{TILE}"/>'
+                        for r in range(3) for k in range(3))
+        d.back.append(f'<g clip-path="url(#see{c})">{tiles}<g class="{move_zoom}">{"".join(inside)}</g></g>')
+        d.back.append(f'<rect x="{zx - 3}" y="{zy - 3}" width="{3 * zoom + 4}" height="{3 * zoom + 4}" rx="4" fill="none" stroke="{TEXT}" stroke-width="1.5"/>')
+
+        # The filter's weights for this layer: green adds, red takes away
+        d.text(250, zy + 38, "x", 15, MUTED)
+        wx = 262
+        for r in range(3):
+            for k in range(3):
+                w = weights[c, r, k]
+                x, y = wx + k * zoom, zy + r * zoom
+                d.back.append(f'<rect x="{x}" y="{y}" width="{zoom - 2}" height="{zoom - 2}" rx="3" '
+                              f'fill="{HEAD if w > 0 else APPLE}" fill-opacity="{.08 + .8 * abs(w) / .7:.2f}"/>')
+                d.text(x + 10, y + 14, f"{w:+.2f}".replace("0.", ".").replace("+.00", "0"), 8.5, TEXT)
+        d.text(340, zy + 38, "=", 15, MUTED)
+        # Lines gathering the layers into one sum
+        d.back.append(f'<path d="M398 {zy + 33}C430 {zy + 33} 420 266 452 266" fill="none" stroke="{LINE}" stroke-width="1.5"/>')
+
+    # The sum, the ReLU and the output
+    d.node(474, 266, 72, 56, "Σ", ["+ bias"])
+    d.edge([(510, 266), (530, 266)])
+    d.node(566, 266, 72, 56, "ReLU", ["below 0 → 0"])
+    d.edge([(602, 266), (606, 266)])
+    ox, oy, big = 612, 146, 18
+    d.back.append(f'<rect x="{ox - 6}" y="{oy - 6}" width="{12 * big + 12}" height="{12 * big + 12}" rx="10" fill="{PANEL}"/>')
+    for r in range(12):
+        for k in range(12):
+            d.back.append(f'<rect x="{ox + k * big}" y="{oy + r * big}" width="{big - 2}" height="{big - 2}" rx="2" fill="{TILE}"/>')
+            v = out[r, k]
+            at = starts[r, k] + (1.7 if (r, k) in slow else 0)
+            frames = [(0, "opacity:0"), (at, "opacity:1"), (total - .5, "opacity:1"), (total - .1, "opacity:0"), (total, "opacity:0")]
+            cls = d.animate(frames, timing="step-end")
+            fill = (f'fill="{HEAD}" fill-opacity="{.25 + .75 * v / out.max():.2f}"' if v > .005 else f'fill="#2a3550"')
+            d.front.append(f'<rect class="{cls}" opacity="0" x="{ox + k * big}" y="{oy + r * big}" width="{big - 2}" height="{big - 2}" rx="2" {fill}/>')
+    d.front.append(f'<rect class="{stepper(big)}" x="{ox - 2}" y="{oy - 2}" width="{big + 2}" height="{big + 2}" rx="4" '
+                   f'fill="none" stroke="{TEXT}" stroke-width="2"/>')
+
+    # At the slow positions, the numbers
+    for (r, k), where in slow.items():
+        s = starts[r, k]
+        texts = [f'<text x="378" y="{tops[c] + 3 + 38}" font-size="13" fill="{TEXT}" text-anchor="middle">{round(parts[r, k, c], 2) + 0.0:+.2f}</text>'
+                 for c in range(5)]
+        d.front.append(f'<g class="{d.lit([(s + .35, s + pause - .3)], .2, .2)}" opacity="0">{"".join(texts)}</g>')
+        d.front.append(f'<g class="{d.lit([(s + .9, s + pause - .3)], .2, .2)}" opacity="0">'
+                       f'<rect x="444" y="298" width="60" height="22" rx="6" fill="{BACKDROP}"/>'
+                       f'<text x="474" y="314" font-size="14" fill="{GOLD}" text-anchor="middle" font-weight="600">{sums[r, k]:+.2f}</text></g>')
+        d.front.append(f'<g class="{d.lit([(s + 1.4, s + pause - .3)], .2, .2)}" opacity="0">'
+                       f'<rect x="536" y="298" width="60" height="22" rx="6" fill="{BACKDROP}"/>'
+                       f'<text x="566" y="314" font-size="14" fill="{HEAD if out[r, k] > 0 else MUTED}" text-anchor="middle" '
+                       f'font-weight="600">{out[r, k]:.2f}</text></g>')
+        d.front.append(f'<text class="{d.lit([(s + .2, s + pause - .3)], .2, .2)}" opacity="0" x="720" y="400" font-size="14" '
+                       f'fill="{TEXT}" text-anchor="middle">{where}</text>')
+
+    d.text(720, 430, "Bright: the filter found its pattern here", 13)
+    d.text(20, 512, "This is filter 49 of the 64 in conv 1, with its real weights, on a real position. Each filter makes its own layer, "
+                    "so conv 1 turns", 13, anchor="start")
+    d.text(20, 532, "5 layers into 64. Conv 2 and conv 3 do the same over those 64 layers, so later filters can find bigger patterns.",
+           13, anchor="start")
+    d.save()
+
+
+# Two moves from one game by the trained agent, and what PPO's target for each turned out to be.
+# values: the value head's estimate at this move and the 10 after it. events: what happened on each of those moves.
+LEARNING = [
+    dict(move=434, body=[54, 42, 30, 18, 19, 20, 21, 22, 23, 35, 47, 59, 71, 83, 95, 107, 119, 131, 143, 142, 141, 140, 139,
+                         127, 115, 103, 102, 114, 126, 125, 113, 101, 89, 77, 65, 53, 41, 29, 17],
+         apple=134, action=2, probs=[0, .447, .553, 0], target=5.01, events={},
+         values=[3.54, 3.46, 3.39, 3.65, 4.22, 4.59, 5.01, 5.8, 5.75, 5.73, 5.71]),
+    dict(move=493, body=[12, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 22, 34, 33, 45, 46, 58, 59, 71, 83, 95, 107, 119, 131, 143, 142,
+                         141, 140, 139, 138, 137, 136, 135, 134, 133, 132, 120, 108, 96, 84, 72, 73],
+         apple=24, action=2, probs=[0, .006, .994, 0], target=3.16, events={0: "apple", 10: "trapped"},
+         values=[6.97, 5.27, 5.55, 5.37, 5.5, 5.66, 5.74, 5.77, 6.05, 6.22, 5.91]),
+]
+
+
+def learning():
+    scene = 11.0
+    total = scene * len(LEARNING)
+    d = Diagram("learning", 880, 560, total, "How the value head's guess is checked against what happened, and how both heads learn from it")
+    names = ["up", "right", "down", "left"]
+    d.css.append(".grow{transform-box:fill-box;transform-origin:left center}")
+
+    # Fixed layout
+    d.text(97, 40, "The position", 15, TEXT, weight=600)
+    d.text(265, 40, "Value head", 15, TEXT, weight=600)
+    d.text(265, 60, "how good is this?", 13)
+    d.text(612, 40, "What happened over the next 10 moves", 15, TEXT, weight=600)
+    cell, bx, by = 12, 25, 76
+    d.back.append(f'<defs><pattern id="b" width="{2 * cell}" height="{2 * cell}" patternUnits="userSpaceOnUse" x="{bx}" y="{by}">'
+                  f'<rect width="{2 * cell}" height="{2 * cell}" fill="#1b2336"/><rect width="{cell}" height="{cell}" fill="{TILE}"/>'
+                  f'<rect x="{cell}" y="{cell}" width="{cell}" height="{cell}" fill="{TILE}"/></pattern></defs>')
+    d.back.append(f'<rect x="{bx}" y="{by}" width="{12 * cell}" height="{12 * cell}" fill="url(#b)"/>')
+    spot = lambda i: (bx + (i % 12 + .5) * cell, by + (i // 12 + .5) * cell)
+    d.node(265, 148, 130, 96, "", [])
+    # The timeline: 11 moves, the value head's estimate at each, and what each move brought
+    tx = [400 + 42 * i for i in range(11)]
+    base, chart_top, chart_bottom = 222, 84, 190
+    scale = lambda v: chart_bottom - (chart_bottom - chart_top) * v / 8
+    for v in (0, 4, 8):
+        d.back.append(f'<path d="M{tx[0] - 14} {scale(v):g}H{tx[-1] + 14}" stroke="{TILE}" stroke-width="1"/>')
+        d.text(tx[0] - 20, scale(v) + 4, str(v), 11, anchor="end")
+    d.back.append(f'<path d="M{tx[0]} {base}H{tx[-1]}" stroke="{LINE}" stroke-width="2"/>')
+    for i, x in enumerate(tx):
+        d.back.append(f'<circle cx="{x}" cy="{base}" r="5" fill="{PANEL}" stroke="{LINE}" stroke-width="1.5"/>')
+        d.text(x, base + 22, "now" if i == 0 else f"+{i}", 11)
+    d.text(tx[-1] + 26, scale(8) - 10, "value head's estimate", 11, anchor="end")
+
+    # Bottom row
+    d.back.append(f'<rect x="20" y="300" width="250" height="160" rx="14" fill="{PANEL}" fill-opacity=".45" stroke="{TILE}" stroke-width="1.5"/>')
+    d.text(36, 326, "Target", 15, TEXT, "start", 600)
+    d.text(36, 346, "what the move was really worth", 13, anchor="start")
+    for x, title, line in ((290, "Value head learns", "its guess moves towards the target"),
+                           (590, "Policy head learns", "the move it made becomes...")):
+        d.back.append(f'<rect x="{x}" y="300" width="{280 if x == 290 else 270}" height="160" rx="14" fill="{PANEL}" '
+                      f'fill-opacity=".45" stroke="{TILE}" stroke-width="1.5"/>')
+        d.text(x + 16, 326, title, 15, TEXT, "start", 600)
+        d.text(x + 16, 346, line, 13, anchor="start")
+    # The value head's number line
+    nx = lambda v: 310 + 240 * v / 10
+    d.back.append(f'<path d="M{nx(0)} 400H{nx(10)}" stroke="{LINE}" stroke-width="2"/>')
+    for v in range(0, 11, 2):
+        d.back.append(f'<path d="M{nx(v):g} 395V405" stroke="{LINE}" stroke-width="1.5"/>')
+    d.text(nx(0) - 2, 384, "0", 11)
+    d.text(nx(10), 384, "10", 11)
+
+    for k, ex in enumerate(LEARNING):
+        t0 = k * scene
+        parts = []
+        value, target, values = ex["values"][0], ex["target"], ex["values"]
+        error = target - value
+        good = error > 0
+        tone = HEAD if good else APPLE
+
+        # The position
+        body, apple, action = ex["body"], ex["apple"], ex["action"]
+        path = "M" + "L".join(f"{x:g} {y:g}" for x, y in map(spot, reversed(body)))
+        hx, hy = spot(body[0])
+        ax, ay = spot(apple)
+        nxt = make_game().neighbours[body[0]][action]
+        mx, my = spot(nxt)
+        parts.append(f'<circle cx="{ax:g}" cy="{ay:g}" r="4.5" fill="{APPLE}"/>'
+                     f'<path d="{path}" fill="none" stroke="#3a9fbd" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>'
+                     f'<circle cx="{hx:g}" cy="{hy:g}" r="5" fill="{HEAD}"/>'
+                     f'<path d="M{hx:g} {hy:g}L{mx:g} {my:g}" stroke="{HEAD}" stroke-width="2.5" stroke-dasharray="2 2"/>'
+                     f'<text x="97" y="{by + 12 * cell + 20}" font-size="13" fill="{MUTED}" text-anchor="middle">'
+                     f'move {ex["move"]}: goes {names[action]}</text>')
+        # The prediction
+        parts.append(f'<g class="{d.lit([(t0 + .6, t0 + scene - .5)], .3, .05)}" opacity="0">'
+                     f'<text x="265" y="160" font-size="34" fill="{GOLD}" text-anchor="middle" font-weight="700">{value:.1f}</text>'
+                     f'<text x="265" y="182" font-size="12" fill="{MUTED}" text-anchor="middle">its guess</text></g>')
+
+        # Walking the timeline
+        step, walk = .42, t0 + 1.4
+        cursor = [(0, "opacity:0"), (walk - .01, "opacity:0")]
+        for i, x in enumerate(tx):
+            at = walk + i * step
+            # The estimate at each move, joined to the one before
+            y = scale(values[i])
+            dot = f'<circle cx="{x}" cy="{y:g}" r="{4.5 if i else 6}" fill="{GOLD}"/>'
+            if i:
+                dot = f'<path d="M{tx[i - 1]} {scale(values[i - 1]):g}L{x} {y:g}" stroke="{GOLD}" stroke-width="2" stroke-opacity=".7"/>' + dot
+            parts.append(f'<g class="{d.lit([(at, t0 + scene - .5)], .15, .05)}" opacity="0">{dot}'
+                         f'<circle cx="{x}" cy="{base}" r="5" fill="{GOLD}"/></g>')
+            event = ex["events"].get(i)
+            if event:
+                label = "+1 apple" if event == "apple" else "+1 apple, -1 trapped"
+                color = HEAD if event == "apple" else APPLE
+                mark = (f'<circle cx="{x}" cy="{base + 42}" r="7" fill="{APPLE}"/>' if event == "apple" else
+                        f'<path d="M{x - 7} {base + 35}l14 14m0 -14l-14 14" stroke="{APPLE}" stroke-width="3" stroke-linecap="round"/>')
+                parts.append(f'<g class="{d.lit([(at + .1, t0 + scene - .5)], .2, .05)}" opacity="0">{mark}'
+                             f'<text x="{x}" y="{base + 66}" font-size="12" fill="{color}" text-anchor="{"start" if i == 0 else "end"}" '
+                             f'font-weight="600">{label}</text></g>')
+        if ex["events"].get(10) == "trapped":
+            parts.append(f'<g class="{d.lit([(walk + 10 * step + .3, t0 + scene - .5)], .2, .05)}" opacity="0">'
+                         f'<circle cx="{tx[-1] + 30}" cy="{scale(0):g}" r="5" fill="none" stroke="{APPLE}" stroke-width="2"/>'
+                         f'<text x="{tx[-1] + 38}" y="{scale(0) - 10:g}" font-size="11" fill="{APPLE}" text-anchor="end">game over: 0</text></g>')
+        if not ex["events"]:
+            parts.append(f'<text class="{d.lit([(walk + 10 * step + .3, t0 + scene - .5)], .2, .05)}" opacity="0" x="{tx[5]}" '
+                         f'y="{base + 56}" font-size="12" fill="{MUTED}" text-anchor="middle">no apples, but no danger, and '
+                         f'the estimates went up</text>')
+
+        # The target and the error
+        reveal = walk + 11 * step + .4
+        parts.append(f'<g class="{d.lit([(reveal, t0 + scene - .5)], .3, .05)}" opacity="0">'
+                     f'<text x="36" y="392" font-size="34" fill="{TEXT}" font-weight="700">{target:.1f}</text>'
+                     f'<text x="36" y="420" font-size="13" fill="{MUTED}">{target:.1f} - {value:.1f} = '
+                     f'<tspan fill="{tone}" font-weight="700">{error:+.1f}</tspan></text>'
+                     f'<text x="36" y="442" font-size="13" fill="{tone}">{"better" if good else "worse"} than it expected</text></g>')
+
+        # The value head moves its guess towards the target
+        learn = reveal + 1.0
+        tgt = f'<circle cx="{nx(target):g}" cy="400" r="9" fill="none" stroke="{TEXT}" stroke-width="2"/>' \
+              f'<text x="{nx(target):g}" y="384" font-size="12" fill="{TEXT}" text-anchor="middle">target</text>'
+        parts.append(f'<g class="{d.lit([(learn - .4, t0 + scene - .5)], .3, .05)}" opacity="0">{tgt}</g>')
+        slide = d.animate([(0, "transform:translate(0px,0px)"), (learn, "transform:translate(0px,0px)"),
+                           (learn + 1.2, f"transform:translate({.3 * (nx(target) - nx(value)):.1f}px,0px)"),
+                           (t0 + scene - .1, f"transform:translate({.3 * (nx(target) - nx(value)):.1f}px,0px)"),
+                           (t0 + scene - .05, "transform:translate(0px,0px)"), (total, "transform:translate(0px,0px)")],
+                          timing="ease-in-out")
+        parts.append(f'<g class="{d.lit([(t0 + 1, t0 + scene - .5)], .3, .05)}" opacity="0"><g class="{slide}">'
+                     f'<circle cx="{nx(value):g}" cy="400" r="7" fill="{GOLD}"/>'
+                     f'<text x="{nx(value):g}" y="424" font-size="12" fill="{GOLD}" text-anchor="middle">guess</text></g></g>')
+        parts.append(f'<text class="{d.lit([(learn, t0 + scene - .5)], .3, .05)}" opacity="0" x="306" y="450" font-size="12" '
+                     f'fill="{MUTED}">loss = ({target:.1f} - {value:.1f})² = {error ** 2:.1f}</text>')
+
+        # The policy head makes the move more or less likely
+        p = ex["probs"][action]
+        y = 398
+        key = (f'<rect x="606" y="{y - 14}" width="28" height="28" rx="7" fill="{PANEL}" stroke="{LINE}" stroke-width="1.5"/>'
+               f'<path d="M0 -6L6 5H-6Z" fill="{MUTED}" transform="translate(620 {y}) rotate({90 * action})"/>'
+               f'<text x="644" y="{y + 5}" font-size="13" fill="{TEXT}">{names[action]}</text>'
+               f'<rect x="690" y="{y - 6}" width="120" height="12" rx="6" fill="{TILE}"/>'
+               f'<text x="818" y="{y + 5}" font-size="13" fill="{TEXT}">{p:.2f}</text>')
+        nudge = 1.12 if good else .88
+        grow = d.animate([(0, "transform:scaleX(1)"), (learn + .3, "transform:scaleX(1)"), (learn + 1.5, f"transform:scaleX({nudge})"),
+                          (t0 + scene - .1, f"transform:scaleX({nudge})"), (t0 + scene - .05, "transform:scaleX(1)"),
+                          (total, "transform:scaleX(1)")], timing="ease-in-out")
+        parts.append(f'<g class="{d.lit([(t0 + .3, t0 + scene - .5)], .3, .05)}" opacity="0">{key}'
+                     f'<rect class="grow {grow}" x="690" y="{y - 6}" width="{120 * p:.1f}" height="12" rx="6" fill="{BLUE}"/></g>')
+        arrow = "M0 8V-8M-6 -2L0 -8L6 -2" if good else "M0 -8V8M-6 2L0 8L6 2"
+        parts.append(f'<g class="{d.lit([(learn + .9, t0 + scene - .5)], .3, .05)}" opacity="0">'
+                     f'<path d="{arrow}" transform="translate(620 436)" fill="none" stroke="{tone}" stroke-width="2.5" '
+                     f'stroke-linecap="round" stroke-linejoin="round"/>'
+                     f'<text x="636" y="441" font-size="14" fill="{tone}" font-weight="600">'
+                     f'{"more" if good else "less"} likely next time</text></g>')
+
+        d.front.append(f'<g class="{d.lit([(t0, t0 + scene - .5)], .3, .4)}" opacity="0">' + "".join(parts) + "</g>")
+
+    d.text(20, 492, "Real moves, estimates and targets from the trained agent. The target adds up the rewards that followed, each worth 1% less",
+           13, anchor="start")
+    d.text(20, 512, "per move of waiting, and uses the value head's own later estimates for the rest of the game (GAE). The steps shown are",
+           13, anchor="start")
+    d.text(20, 532, "exaggerated: each update moves things only a little, using 2,048 moves at once.", 13, anchor="start")
+    d.save()
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    for draw in (pipeline, training_loop, one_move, watching, network, dependencies):
+    for draw in (pipeline, training_loop, one_move, watching, network, dependencies, decision, hero, conv, learning):
         draw()

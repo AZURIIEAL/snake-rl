@@ -2,7 +2,7 @@
 
 Training an agent to play Snake with reinforcement learning. The agent uses MaskablePPO from Stable-Baselines3, and the game is written in Python with pygame.
 
-![The Snake game](docs/screenshot.png)
+![The trained agent playing Snake: it eats 42 apples in 420 moves, and the apple counter and progress bar go up as it does.](docs/diagrams/hero.svg)
 
 ## Results
 
@@ -48,6 +48,17 @@ tensorboard --logdir logs                view training graphs
 | Reward | +1 for an apple, -1 for dying |
 | Network | Three convolutional layers and one fully connected layer |
 
+### How it picks a move
+
+Every move, the grid becomes 5 layers of 12 x 12, or 720 numbers. The network has two outputs:
+
+- The **policy head** gives a probability for each move. Blocked moves get 0, and the agent takes the most likely move.
+- The **value head** gives one number for how good the position is: roughly how many more apples the agent expects to eat, with apples further in the future counting for less. It's used only in training, to judge whether a move turned out better or worse than expected.
+
+![The grid is split into five layers, flattened into 720 numbers and passed through the network. The policy head gives a probability for up, right, down and left, and the agent goes the most likely way. The value head gives a score for the position.](docs/diagrams/decision.svg)
+
+These are real positions from one game, with the probabilities and values the trained agent gave.
+
 ## Workflow
 
 ### From training to a playing agent
@@ -81,6 +92,23 @@ With `--watch`, training opens the game window as a separate program. The two sh
 The moves shown come from the greedy bot, as there is no trained agent yet.
 
 Both outputs share the same layers, about 2.4 million weights in total. The value is used only in training, to judge how well a move turned out.
+
+### What a conv filter does
+
+A filter is a 3 x 3 grid of weights for each of the 5 layers. It slides over the board one position at a time. At each position it multiplies what it sees by its weights, adds everything up, and sets negative results to 0. Doing that at every position makes a new 12 x 12 layer that's bright wherever the filter's pattern appears.
+
+![A 3 x 3 window slides over all five layers at once. At each position the window's contents are multiplied by the filter's weights and added up, then ReLU sets negatives to 0, filling in one cell of the output layer.](docs/diagrams/conv.svg)
+
+Nobody chose these weights. Training adjusted them until the filters picked out patterns that help the agent decide its moves.
+
+### How the value head learns, and teaches the policy head
+
+After a batch of games, PPO looks back at each move and compares the value head's guess with what actually happened next. That gives a target for what the move was really worth.
+
+- **Value head**: its guess is moved towards the target, so it guesses better next time.
+- **Policy head**: if the target beat the guess, the move it made becomes more likely in that position; if not, less likely.
+
+![Two real moves. In the first, the value head guessed 3.5 and the move turned out to be worth 5.0, so the move becomes more likely. In the second it guessed 7.0, but the snake was trapped 10 moves later and the target was 3.2, so the move becomes less likely.](docs/diagrams/learning.svg)
 
 ## Code structure
 
