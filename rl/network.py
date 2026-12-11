@@ -18,3 +18,6 @@ class SnakeCNN(BaseFeaturesExtractor):
 
     def forward(self, observations):
         return self.net(observations)
+
+
+POLICY_KWARGS = dict(features_extractor_class=SnakeCNN, normalize_images=False, net_arch=[])

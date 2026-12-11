@@ -8,7 +8,7 @@ import pygame
 
 # Everything is drawn at double size and shrunk, which smooths the edges.
 SS = 2
-CELL, MARGIN, HUD = 48, 32, 104
+CELL, MARGIN, HUD, SIDE = 48, 32, 104, 360  # SIDE is the training panel's width
 
 BACKDROP, PANEL = (13, 17, 28), (21, 27, 43)
 TILE_A, TILE_B = (27, 35, 54), (31, 40, 61)
@@ -26,15 +26,16 @@ def mix(a, b, t):
 
 
 class View:
-    def __init__(self, size, label):
+    def __init__(self, size, label, panel=False):
         self.size, self.label = size, label
         board = size * CELL
-        self.window_size = (board + 2 * MARGIN, board + HUD + MARGIN)
+        self.window_size = (board + 2 * MARGIN + (SIDE + MARGIN if panel else 0), board + HUD + MARGIN)
         self.window = pygame.display.set_mode(self.window_size)
         pygame.display.set_caption("Snake")
         self.canvas = pygame.Surface([d * SS for d in self.window_size])
         font = lambda px, bold=False: pygame.font.SysFont("segoeui,arial", px * SS, bold=bold)
         self.small, self.medium, self.big = font(14), font(26, True), font(46, True)
+        self.panel = panel
         self.cell, self.left, self.top = CELL * SS, MARGIN * SS, HUD * SS
         self.board = pygame.Rect(self.left, self.top, board * SS, board * SS)
         self.background = self._draw_background()
@@ -269,7 +270,59 @@ class View:
         self._text(self.big, title, TEXT, center=(x, y - 22 * SS))
         self._text(self.small, subtitle, MUTED, center=(x, y + 24 * SS))
 
-    def draw(self, game, before, t, facing, best, speed, dt, message=None):
+    def _draw_panel(self, stats):
+        """Training progress, to the right of the board."""
+        box = self.board.inflate(0, 16 * SS)
+        box.left, box.width = self.board.right + MARGIN * SS, SIDE * SS
+        pygame.draw.rect(self.canvas, PANEL, box, border_radius=18 * SS)
+        inner = box.inflate(-48 * SS, -44 * SS)
+        x, right, y = inner.left, inner.right, inner.top
+
+        stats = stats or {"status": "starting", "iteration": 0, "iterations": 0, "moves": 0,
+                          "target": 1, "best": 0, "seconds": 0, "history": []}
+        history = stats["history"]
+        self._text(self.small, f"Training: {stats['status']}", MUTED, topleft=(x, y))
+        self._text(self.small, "Iteration", MUTED, topleft=(x, y + 34 * SS))
+        self._text(self.medium, f"{stats['iteration']} / {stats['iterations']}", TEXT, topleft=(x, y + 52 * SS))
+
+        bar = pygame.Rect(x, y + 98 * SS, right - x, 6 * SS)
+        pygame.draw.rect(self.canvas, TILE_B, bar, border_radius=3 * SS)
+        bar.width = int(bar.width * min(1, stats["moves"] / stats["target"]))
+        pygame.draw.rect(self.canvas, HEAD, bar, border_radius=3 * SS)
+
+        minutes, seconds = divmod(int(stats["seconds"]), 60)
+        rows = [("Moves", f"{stats['moves']:,}"), ("Time", f"{minutes}:{seconds:02d}"),
+                ("Best game", f"{stats['best']} apples"),
+                ("Average apples", f"{history[-1][1]:.1f}" if history else "-")]
+        for i, (name, value) in enumerate(rows):
+            at = y + (126 + i * 30) * SS
+            self._text(self.small, name, MUTED, midleft=(x, at))
+            self._text(self.small, value, TEXT, midright=(right, at))
+
+        top = y + 262 * SS
+        self._text(self.small, "Average apples per game", TEXT, topleft=(x, top))
+        self._draw_chart(pygame.Rect(x + 30 * SS, top + 36 * SS, right - x - 38 * SS,
+                                     inner.bottom - top - 60 * SS), history, stats["target"])
+
+    def _draw_chart(self, plot, history, target):
+        highest = max([mean for _, mean in history], default=0)
+        step = next(s for s in (2, 5, 10, 20, 50) if highest * 1.1 <= s * 4)
+        for k in range(5):
+            y = plot.bottom - plot.height * k / 4
+            pygame.draw.line(self.canvas, mix(PANEL, MUTED, 0.2), (plot.left, y), (plot.right, y), SS)
+            self._text(self.small, str(k * step), MUTED, midright=(plot.left - 10 * SS, y))
+        self._text(self.small, "0", MUTED, midtop=(plot.left, plot.bottom + 4 * SS))
+        self._text(self.small, f"{target / 1e6:g}M moves", MUTED, topright=(plot.right, plot.bottom + 4 * SS))
+        if not history:
+            return
+        points = [(plot.left + plot.width * min(1, moves / target),
+                   plot.bottom - plot.height * mean / (step * 4)) for moves, mean in history]
+        if len(points) > 1:
+            pygame.draw.lines(self.canvas, HEAD, False, points, 2 * SS)
+        for radius, color in ((7, PANEL), (5, HEAD)):
+            pygame.draw.circle(self.canvas, color, points[-1], radius * SS)
+
+    def draw(self, game, before, t, facing, best, speed, dt, message=None, stats=None):
         self.clock += dt
         if not game.over:
             self.wave += dt
@@ -281,5 +334,7 @@ class View:
         self._draw_particles(dt)
         if message:
             self._draw_message(*message)
+        if self.panel:
+            self._draw_panel(stats)
         pygame.transform.smoothscale(self.canvas, self.window_size, self.window)
         pygame.display.flip()

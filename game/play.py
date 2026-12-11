@@ -2,6 +2,7 @@
 
     python -m game.play                   play it yourself
     python -m game.play --player ai       watch the trained agent
+    python -m game.play --live            watch the agent while it trains
     python -m game.play --player greedy   watch a simple bot that chases the apple
     python -m game.play --player random   watch random moves
 
@@ -59,23 +60,32 @@ def make_player(name, run):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--player", choices=["human", "ai", "greedy", "random"], default="human")
+    parser.add_argument("--live", action="store_true", help="watch a run while it trains")
     parser.add_argument("--run", default="snake", help="which trained agent to watch")
     parser.add_argument("--speed", type=float, help="moves per second")
     parser.add_argument("--screenshot", help="save a picture after --moves moves, then exit")
     parser.add_argument("--moves", type=int, default=150)
     args = parser.parse_args()
 
+    if args.live:
+        args.player = "ai"
     human = args.player == "human"
     if human and args.screenshot:
         parser.error("--screenshot needs --player ai, greedy or random")
     if args.screenshot:
         os.environ["SDL_VIDEODRIVER"] = "dummy"
-    choose = None if human else make_player(args.player, args.run)
+    live = None
+    if args.live:
+        from rl.live import LiveAgent
+        live = LiveAgent(args.run)
+        choose = live.choose
+    else:
+        choose = None if human else make_player(args.player, args.run)
     speed = args.speed or (7 if human else 12)
     pygame.init()
     game = SnakeGame() if human else make_game()
     view = View(game.size, {"human": "You", "ai": "AI agent", "greedy": "Greedy bot",
-                            "random": "Random moves"}[args.player])
+                            "random": "Random moves"}[args.player], panel=args.live)
 
     best, facing, before = 0, RIGHT, list(game.body)
     queue = deque(maxlen=2)
@@ -97,12 +107,14 @@ def main():
         facing, before, progress, over_for = RIGHT, list(game.body), 0.0, 0.0
 
     if args.screenshot:
+        if live:
+            live.refresh()
         for _ in range(args.moves):
             if game.over:
                 restart()
             move()
         view.particles = view.particles[-26:]
-        view.draw(game, before, 0.6, facing, best, speed, 0.08)
+        view.draw(game, before, 0.6, facing, best, speed, 0.08, stats=live and live.stats)
         pygame.image.save(view.window, args.screenshot)
         return
 
@@ -131,8 +143,12 @@ def main():
                 if (action + 2) % 4 != facing:
                     started = True
 
+        if live:
+            live.refresh()
         message = None
-        if game.over:
+        if live and not live.stats:
+            message = ("Starting", "Waiting for training to begin")
+        elif game.over:
             progress = min(1.0, progress + dt * speed)
             over_for += dt
             if not human and over_for > 1.6:
@@ -148,7 +164,7 @@ def main():
             while progress >= 1 and not game.over:
                 progress -= 1
                 move()
-        view.draw(game, before, min(progress, 1.0), facing, best, speed, dt, message)
+        view.draw(game, before, min(progress, 1.0), facing, best, speed, dt, message, live and live.stats)
 
 
 if __name__ == "__main__":
