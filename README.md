@@ -4,7 +4,17 @@ Training an agent to play Snake with reinforcement learning. The agent uses Mask
 
 ![The Snake game](docs/screenshot.png)
 
-The full training run hasn't been done yet, so no trained agent is included.
+## Results
+
+Scores over 100 new games, in apples eaten. Filling the board takes 141.
+
+| Player | Average | Best |
+|---|---|---|
+| Random legal moves | 2.9 | 12 |
+| After 5 million moves (16 minutes) | 32.1 | 60 |
+| After 15 million moves (49 minutes) | 60.3 | 114 |
+
+Training ran on an RTX 3050. Every test game ended with the snake trapped by its own body, and the average levelled off at around 55 by the end of training. The trained agent isn't in the repo, since `models/` is excluded.
 
 ## Setup
 
