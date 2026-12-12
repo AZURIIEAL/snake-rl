@@ -323,37 +323,56 @@ def network():
 
 
 def dependencies():
-    d = Diagram("dependencies", 880, 500, 12, "Which files import which")
-    train, score, play = 0.3, 4.2, 8.1
-    w, h = 130, 56
-    spots = {"evaluate.py": (110, 70, "rl"), "train.py": (340, 70, "rl"), "play.py": (690, 70, "game"),
-             "live.py": (480, 190, "rl"), "env.py": (250, 310, "rl"), "network.py": (480, 310, "rl"),
-             "view.py": (800, 310, "game"), "rules.py": (440, 430, "game")}
-    lit = {"train.py": [train], "live.py": [train + 1.1, play + 1.1], "network.py": [train + 1.1],
-           "env.py": [train + 1.1, score + 1.1, play + 1.1], "rules.py": [train + 2.3, score + 2.3, play + 1.7],
-           "evaluate.py": [score], "play.py": [play], "view.py": [play + 1.1]}
-    for name, (x, y, kind) in spots.items():
-        d.node(x, y, w, h, name, kind=kind, lit=[(t, t + .9) for t in lit[name]])
-    go = lambda *starts: [(t, t + 1.2) for t in starts]
-    d.edge([(310, 98), (310, 280)], go(train + .3))
-    d.edge([(375, 98), (375, 310), (413, 310)], go(train + .3))
-    d.edge([(405, 70), (480, 70), (480, 160)], go(train + .3))
-    d.edge([(110, 98), (110, 310), (183, 310)], go(score + .3))
-    d.edge([(75, 98), (75, 445), (373, 445)], go(score + .3))
-    d.edge([(415, 190), (220, 190), (220, 280)], go(train + 1.4), dashed=True)
-    d.edge([(500, 218), (500, 280)], go(train + 1.4), dashed=True)
-    d.edge([(250, 338), (250, 418), (373, 418)], go(train + 1.4, score + 1.4))
-    d.edge([(755, 70), (800, 70), (800, 280)], go(play + .3))
-    d.edge([(720, 98), (720, 430), (507, 430)], go(play + .3))
-    d.edge([(640, 98), (640, 190), (547, 190)], go(play + .3), dashed=True)
-    d.edge([(680, 98), (680, 365), (290, 365), (290, 340)], go(play + .3), dashed=True)
+    # name: (x, y, width, kind)
+    boxes = {"evaluate.py": (110, 70, 130, "rl"), "train.py": (330, 70, 130, "rl"),
+             "tune.py + tuning/": (600, 70, 170, "rl"), "play.py": (800, 70, 130, "game"),
+             "live.py": (330, 190, 130, "rl"), "agent.py": (500, 310, 130, "rl"), "view.py": (800, 310, 130, "game"),
+             "env.py": (150, 420, 130, "rl"), "network.py": (330, 420, 130, "rl"), "rules.py": (150, 530, 130, "game")}
+    # (from, to, path, imported only when needed)
+    imports = [
+        ("train.py", "live.py", [(330, 98), (330, 162)], False),
+        ("train.py", "agent.py", [(395, 70), (450, 70), (450, 282)], False),
+        ("tune.py + tuning/", "agent.py", [(540, 98), (540, 282)], False),
+        ("tune.py + tuning/", "evaluate.py", [(600, 42), (600, 22), (110, 22), (110, 42)], False),
+        ("evaluate.py", "env.py", [(130, 98), (130, 392)], False),
+        ("evaluate.py", "rules.py", [(60, 98), (60, 530), (83, 530)], False),
+        ("agent.py", "network.py", [(470, 338), (470, 420), (397, 420)], False),
+        ("agent.py", "env.py", [(520, 338), (520, 470), (255, 470), (255, 410), (217, 410)], False),
+        ("env.py", "rules.py", [(150, 448), (150, 502)], False),
+        ("live.py", "env.py", [(280, 218), (280, 330), (180, 330), (180, 392)], True),
+        ("live.py", "network.py", [(330, 218), (330, 392)], True),
+        ("play.py", "view.py", [(800, 98), (800, 282)], False),
+        ("play.py", "rules.py", [(850, 98), (850, 575), (150, 575), (150, 560)], False),
+        ("play.py", "live.py", [(735, 70), (700, 70), (700, 190), (397, 190)], True),
+        ("play.py", "env.py", [(770, 98), (770, 495), (230, 495), (230, 435), (217, 435)], True),
+    ]
+    # Each program in turn: everything it imports lights up, level by level
+    step, start = 1.05, .3
+    plans = []
+    for root in ("train.py", "evaluate.py", "tune.py + tuning/", "play.py"):
+        level, queue = {root: 0}, [root]
+        while queue:
+            here = queue.pop(0)
+            for a, b, _, _ in imports:
+                if a == here and b not in level:
+                    level[b] = level[here] + 1
+                    queue.append(b)
+        plans.append((start, level))
+        start += (max(level.values()) + 1) * step + .7
+    d = Diagram("dependencies", 880, 640, start, "Which files import which")
+    for name, (x, y, width, kind) in boxes.items():
+        d.node(x, y, width, 56, name, kind=kind,
+               lit=[(t + level[name] * step, t + level[name] * step + .8) for t, level in plans if name in level])
+    for a, b, points, lazy in imports:
+        runs = [(t + level[a] * step + .3, t + level[a] * step + 1.1) for t, level in plans if a in level]
+        d.edge(points, runs, dashed=lazy)
     # Legend
     for x, color, words in ((30, BLUE, "rl/"), (90, HEAD, "game/")):
-        d.front.append(f'<rect x="{x}" y="468" width="12" height="12" rx="3" fill="{color}"/>')
-        d.text(x + 19, 479, words, 13, anchor="start")
+        d.front.append(f'<rect x="{x}" y="608" width="12" height="12" rx="3" fill="{color}"/>')
+        d.text(x + 19, 619, words, 13, anchor="start")
     for x, dash, words in ((570, "", "always imports"), (720, "5 4", "only when needed")):
-        d.front.append(f'<path d="M{x - 30} 475H{x - 4}" stroke="{MUTED}" stroke-width="2" stroke-dasharray="{dash}"/>')
-        d.text(x + 4, 479, words, 13, anchor="start")
+        d.front.append(f'<path d="M{x - 30} 615H{x - 4}" stroke="{MUTED}" stroke-width="2" stroke-dasharray="{dash}"/>')
+        d.text(x + 4, 619, words, 13, anchor="start")
     d.save()
 
 

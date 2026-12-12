@@ -182,7 +182,9 @@ logs/            training graphs (created by training, not in git)
 
 ### What depends on what
 
-![train.py and evaluate.py import env.py, which imports rules.py. play.py imports view.py and rules.py, and the training code only when needed.](docs/diagrams/dependencies.svg)
+![train.py imports agent.py and live.py. tune.py and tuning/ import agent.py and evaluate.py. agent.py imports env.py and network.py, and env.py imports rules.py. play.py imports view.py and rules.py, and the training code only when needed.](docs/diagrams/dependencies.svg)
+
+Each program lights up in turn, followed by everything it imports. `tune.py` and the `tuning/` folder are shown as one box.
 
 `rules.py` imports nothing from the rest of the project.
 
