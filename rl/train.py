@@ -3,41 +3,30 @@
     python -m rl.train             start a run (5 million moves)
     python -m rl.train --watch     same, with a window showing the snake learn
     python -m rl.train --resume    continue a stopped run
+    python -m rl.train --run g995 --gamma 0.995    a new run with different settings
     tensorboard --logdir logs      watch the graphs
 
 Press Ctrl+C to stop; progress is saved.
 """
 
 import argparse
-import os
 import subprocess
 import sys
 import time
-from collections import deque
+from dataclasses import replace
 from pathlib import Path
 
-import torch
 from sb3_contrib import MaskablePPO
-from stable_baselines3.common.callbacks import BaseCallback
-from stable_baselines3.common.vec_env import VecMonitor
 
-from rl.env import SnakeVecEnv
+from rl.agent import Scores, Settings, apply_settings, build_model, device, make_env, save, settings_of
 from rl.live import live_path, read_snapshot, write_snapshot
-from rl.network import POLICY_KWARGS
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT_SECONDS = 5  # how often the live window gets a newer agent
 
 
-def save(model, path):
-    """Write to a temporary file first, so a crash can't corrupt the save."""
-    temporary = path.with_name("saving.zip")
-    model.save(temporary)
-    os.replace(temporary, path)
-
-
-class Progress(BaseCallback):
-    """Logs apples per game and saves the model regularly."""
+class Progress(Scores):
+    """Logs apples per game, saves the model regularly, and feeds the live window."""
 
     def __init__(self, folder, save_every, target, live=None, history=()):
         super().__init__()
@@ -47,25 +36,15 @@ class Progress(BaseCallback):
         self.started = time.monotonic()
         self.last_snapshot = 0.0
         self.folder, self.save_every = folder, save_every
-        self.scores = deque(maxlen=200)
-        self.best = 0
 
     def _on_training_start(self):
+        super()._on_training_start()
         self.last_save = self.num_timesteps
 
-    def _on_step(self):
-        for info in self.locals["infos"]:
-            if "score" in info:
-                self.scores.append(info["score"])
-                self.best = max(self.best, info["score"])
-        return True
-
     def _on_rollout_end(self):
+        super()._on_rollout_end()
         if self.scores:
-            mean = sum(self.scores) / len(self.scores)
-            self.history.append([self.num_timesteps, mean])
-            self.logger.record("snake/mean_apples", mean)
-            self.logger.record("snake/best_apples", self.best)
+            self.history.append([self.num_timesteps, self.mean()])
 
     def _on_rollout_start(self):
         if self.num_timesteps - self.last_save >= self.save_every:
@@ -107,6 +86,9 @@ def main():
     parser.add_argument("--save-every", type=int, default=500_000)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--watch", action="store_true", help="open a window showing the snake learn")
+    parser.add_argument("--gamma", type=float, help=f"default {Settings.gamma}")
+    parser.add_argument("--lr", type=float, help=f"learning rate, default {Settings.learning_rate}")
+    parser.add_argument("--entropy", type=float, help=f"default {Settings.entropy}")
     args = parser.parse_args()
 
     folder = ROOT / "models" / args.run
@@ -117,25 +99,24 @@ def main():
         parser.error(f"nothing saved for run '{args.run}'")
     folder.mkdir(parents=True, exist_ok=True)
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    env = VecMonitor(SnakeVecEnv(args.envs))
+    changes = {name: value for name, value in
+               (("gamma", args.gamma), ("learning_rate", args.lr), ("entropy", args.entropy))
+               if value is not None}
+    env = make_env(args.envs)
     if args.resume:
-        model = MaskablePPO.load(latest, env=env, device=device)
+        model = MaskablePPO.load(latest, env=env, device=device())
+        if changes:  # carries on with different settings from here
+            apply_settings(model, replace(settings_of(model), **changes))
     else:
-        model = MaskablePPO(
-            "CnnPolicy", env,
-            n_steps=128, batch_size=2048, n_epochs=4,
-            learning_rate=2.5e-4, gamma=0.99, gae_lambda=0.95, ent_coef=0.01,
-            policy_kwargs=POLICY_KWARGS,
-            tensorboard_log=str(ROOT / "logs"),
-            device=device, verbose=1, seed=0,
-        )
+        model = build_model(env, Settings(**changes), seed=0,
+                            tensorboard_log=str(ROOT / "logs"), verbose=1)
 
     remaining = args.steps - model.num_timesteps
     if remaining <= 0:
         print(f"Already at {model.num_timesteps:,} moves. Use a bigger --steps to keep going.")
         return
-    print(f"Training on {device} from {model.num_timesteps:,} to {args.steps:,} moves")
+    print(f"Settings: {settings_of(model).describe()}")
+    print(f"Training on {model.device.type} from {model.num_timesteps:,} to {args.steps:,} moves")
     live, history = None, []
     if args.watch:
         live = live_path(args.run)

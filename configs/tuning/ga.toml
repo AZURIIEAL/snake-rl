@@ -1,0 +1,28 @@
+# Genetic algorithm over gamma, learning rate and entropy.
+# 8 + 4 x 6 = 32 short runs of about 10 minutes, then the winner is retrained in full:
+# about 6 hours on an RTX 3050.
+
+strategy = "ga"
+
+population = 8
+generations = 5
+moves = 3_000_000          # per member; short, to keep the search affordable
+final_moves = 15_000_000   # the winner is retrained for this long
+elites = 2                 # best members carried over unchanged each generation
+tournament = 3             # members compared when choosing each parent
+mutation = 0.25            # how far settings are nudged: about +/-25%
+seed = 0
+
+compare_with = "snake"
+
+# The first generation includes these settings; the rest start at random.
+[settings]
+gamma = 0.99
+learning_rate = 2.5e-4
+entropy = 0.01
+
+# Allowed range of each setting
+[ranges]
+gamma = [0.98, 0.999]
+learning_rate = [5e-5, 1e-3]
+entropy = [1e-4, 0.05]

@@ -1,6 +1,6 @@
 # snake-rl
 
-Training an agent to play Snake with reinforcement learning. The agent uses MaskablePPO from Stable-Baselines3, and the game is written in Python with pygame.
+Training an agent to play Snake with reinforcement learning. The agent uses MaskablePPO from Stable-Baselines3, and the game is written in Python with pygame. A genetic algorithm searches for a better gamma, the setting for how far ahead the agent plans.
 
 ![The trained agent playing Snake: it eats 42 apples in 420 moves, and the apple counter and progress bar go up as it does.](docs/diagrams/hero.svg)
 
@@ -34,6 +34,8 @@ python -m game.play --player greedy      watch a simple bot
 python -m rl.train                       start training (5 million moves)
 python -m rl.train --watch               train with a window showing the snake learn
 python -m rl.train --resume              continue a stopped run
+python -m rl.train --run g995 --gamma 0.995   a new run with different settings
+python -m rl.tune --strategy grid        search for better settings (also: ga, pbt)
 python -m rl.evaluate --run snake        score the agent over 100 games
 python -m game.play --player ai          watch the trained agent
 tensorboard --logdir logs                view training graphs
@@ -110,6 +112,51 @@ After a batch of games, PPO looks back at each move and compares the value head'
 
 ![Two real moves. In the first, the value head guessed 3.5 and the move turned out to be worth 5.0, so the move becomes more likely. In the second it guessed 7.0, but the snake was trapped 10 moves later and the target was 3.2, so the move becomes less likely.](docs/diagrams/learning.svg)
 
+## Finding a better gamma
+
+Every test game so far ends with the snake trapped by its own body. Gamma sets how far ahead the agent plans: at 0.99 a reward counts for about a third as much if it's 100 moves away. A trap is often set long before the snake dies, so the agent may not be looking far enough ahead to avoid it.
+
+The main search uses a **genetic algorithm**. It tunes gamma together with the learning rate and entropy, because the best gamma can depend on the other two. Two simpler strategies are included for comparison. All three follow the same interface, so you pick one with `--strategy`:
+
+```
+python -m rl.tune --strategy ga      genetic algorithm (about 6 hours)
+python -m rl.tune --strategy grid    try three gamma values (about 2.5 hours)
+python -m rl.tune --strategy pbt     population-based training (about 3.5 hours)
+```
+
+No search has been run yet. The results will be added here.
+
+### How a search runs
+
+1. `rl.tune` reads the strategy's settings file from `configs/tuning/`.
+2. The strategy decides which settings to try. It uses the **Trainer** to create, train and score agents, and the **Study** to save each result as soon as it's ready.
+3. Agents are scored on 100 validation games, which training never uses.
+4. The best agent is scored on a separate set of 100 test games, next to the current agent, and copied to `models/tuned-<study>/`.
+
+If a search stops, running the same command again carries on from the last saved result.
+
+![rl.tune reads a settings file and runs one of three strategies. Each strategy uses the Trainer to make, train and score agents, and the Study to save results to results/<study>/. Finally the best agent is checked on the test games.](docs/diagrams/tuning.svg)
+
+### Genetic algorithm
+
+Each generation has 8 members, and each member trains for a short run of 3 million moves. The best 2 carry over unchanged. The other 6 are children: each takes each setting from one of two good parents, then every setting is nudged at random. After 5 generations, the winner is retrained for the full 15 million moves, because short runs favour settings that learn quickly early on.
+
+![Five generations of eight members. Gold lines carry the best two forward unchanged, and grey lines join each child to its two parents. Scores rise over the generations, and the best member of the last generation is retrained in full.](docs/diagrams/tuning-ga.svg)
+
+### Grid search
+
+Trains one full agent for each of gamma 0.995, 0.998 and 0.999, all with the same random seed, and keeps the best. It answers only the gamma question, but the answer is easy to read.
+
+![Three agents with gamma 0.995, 0.998 and 0.999 train one after another. Each gets a validation score, and the best is kept.](docs/diagrams/tuning-grid.svg)
+
+### Population-based training
+
+Four agents train side by side. After each round of 1 million moves, the weakest copies the strongest agent's brain and settings, then changes each setting by x0.8 or x1.2. Weak settings are dropped part-way through instead of being trained to the end. This is the method DeepMind described in "Population Based Training of Neural Networks" (2017).
+
+![Four agents train in rounds. After each round, an arrow shows the weakest copying the strongest, and its colour changes to show its new settings.](docs/diagrams/tuning-pbt.svg)
+
+[rl/tuning/README.md](rl/tuning/README.md) covers each strategy's options, stopping and resuming, and how to add a new strategy.
+
 ## Code structure
 
 ```
@@ -123,6 +170,10 @@ rl/              training
   train.py       trains the agent
   live.py        shows the agent playing while it trains
   evaluate.py    scores the agent
+  agent.py       builds agents; settings that can be tuned
+  tune.py        searches for better settings; see rl/tuning/README.md
+  tuning/        the search strategies
+configs/tuning/  settings for each search strategy
 docs/            pictures for this page
   make_diagrams.py  redraws the animated diagrams
 models/          saved agents (created by training, not in git)
@@ -155,5 +206,7 @@ logs/            training graphs (created by training, not in git)
 | Strategy | `make_player()` in `play.py` | Each bot is a function from game to move, so they're interchangeable |
 | Adapter | `SnakeVecEnv` in `env.py` | Makes the game look like an environment Stable-Baselines3 understands |
 | Observer | `Progress` in `train.py` | Stable-Baselines3 calls it during training, to log and save |
+| Strategy | `rl/tuning/` | Grid search, the genetic algorithm and PBT share one interface, chosen with `--strategy` |
+| Registry | `register()` in `rl/tuning/base.py` | Each strategy adds itself to the list `rl.tune` can run |
 
 [game/README.md](game/README.md) covers the game's own design in more detail.

@@ -1,0 +1,24 @@
+# Population-based training over gamma, learning rate and entropy.
+# 4 agents x 15 million moves: about 3.5 hours on an RTX 3050.
+
+strategy = "pbt"
+
+population = 4
+moves = 15_000_000    # per agent
+interval = 1_000_000  # moves each agent trains between comparisons
+fraction = 0.25       # share of agents replaced each round (here, 1 of 4)
+factors = [0.8, 1.2]  # explore: each copied setting is multiplied by one of these
+seed = 0
+
+compare_with = "snake"
+
+# One agent starts with these settings; the rest start at random.
+[settings]
+gamma = 0.99
+learning_rate = 2.5e-4
+entropy = 0.01
+
+[ranges]
+gamma = [0.98, 0.999]
+learning_rate = [5e-5, 1e-3]
+entropy = [1e-4, 0.05]

@@ -976,7 +976,212 @@ def learning():
     d.save()
 
 
+# ---------------------------------------------------------------- tuning
+
+def blend(a, b, t):
+    """A colour part-way from hex colour a to b."""
+    pa, pb = (int(a[i:i + 2], 16) for i in (1, 3, 5)), (int(b[i:i + 2], 16) for i in (1, 3, 5))
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(pa, pb))
+
+
+def grow(d, start, end, hold_until=None):
+    """A class that stretches a bar from nothing to full width between start and end."""
+    hold_until = hold_until or d.seconds - .4
+    return d.animate([(0, "transform:scaleX(0)"), (start, "transform:scaleX(0)"), (end, "transform:scaleX(1)"),
+                      (hold_until, "transform:scaleX(1)"), (d.seconds, "transform:scaleX(0)")])
+
+
+def tuning():
+    window = 3.4
+    starts = [1.0 + k * window for k in range(3)]
+    d = Diagram("tuning", 880, 460, starts[-1] + window + .6,
+                "rl.tune runs the chosen strategy, which uses the Trainer and the Study, then checks the best agent on the test games")
+    d.node(120, 80, 200, 66, "configs/tuning/", ["grid, ga or pbt .toml"], "file", lit=[(s - .9, s - .3) for s in starts])
+    d.node(120, 220, 200, 72, "rl.tune", ["--strategy grid|ga|pbt"], lit=[(s - .4, s + .2) for s in starts])
+    d.node(120, 380, 200, 72, "Final check", ["best agent on the test games,", "copied to models/tuned-*"],
+           lit=[(s + window - .9, s + window - .3) for s in starts])
+    ys = [110, 220, 330]
+    for k, (name, file) in enumerate((("GridSearch", "grid.py"), ("GeneticAlgorithm", "genetic.py"),
+                                      ("PopulationBasedTraining", "pbt.py"))):
+        d.node(420, ys[k], 250, 66, name, [file], "rl", lit=[(starts[k] + .2, starts[k] + window - 1.2)])
+    d.text(420, 52, "decides what to try", 13)
+    d.node(735, 150, 220, 72, "Trainer", ["new agent, train, score,", "copy brain, change settings"],
+           lit=[(s + .9, s + window - 1.3) for s in starts])
+    d.node(735, 290, 220, 72, "Study", ["saves each result,", "so a search can resume"],
+           lit=[(s + 1.2, s + window - 1.3) for s in starts])
+    d.node(735, 405, 220, 60, "results/<study>/", ["results, agents, graphs"], "file", lit=[(s + 1.8, s + 2.3) for s in starts])
+    d.edge([(120, 113), (120, 182)], [(s - .75, s - .2) for s in starts])
+    for k, y in enumerate(ys):
+        s = starts[k]
+        d.edge([(220, 220), (298, 220)] if y == 220 else [(220, 220), (255, 220), (255, y), (293, y)], [(s - .15, s + .5)])
+        d.edge([(545, y), (585, y), (585, 150), (623, 150)] if y != 150 else [(545, y), (623, y)], [(s + .5, s + 1.2)])
+        d.edge([(545, y), (600, y), (600, 290), (623, 290)], [(s + .8, s + 1.5)])
+    d.edge([(735, 326), (735, 373)], [(s + 1.4, s + 2.0) for s in starts])
+    d.edge([(120, 256), (120, 342)], [(s + window - 1.4, s + window - .8) for s in starts])
+    d.save()
+
+
+def tuning_grid():
+    total = 10.0
+    d = Diagram("tuning-grid", 880, 330, total,
+                "Grid search trains one full agent per gamma value, one after another, and keeps the one with the best validation score")
+    d.css.append(".bar{transform-box:fill-box;transform-origin:left center}")
+    d.text(120, 44, "Setting", 15, TEXT, weight=600)
+    d.text(430, 44, "Training, 15 million moves each", 15, TEXT, weight=600)
+    d.text(730, 44, "Validation score", 15, TEXT, weight=600)
+    scores = [.62, .9, .74]  # illustration only
+    for i, (gamma, y) in enumerate(zip((0.995, 0.998, 0.999), (95, 170, 245))):
+        start = .4 + i * 2.2
+        d.node(120, y, 170, 52, f"gamma {gamma}", kind="rl", lit=[(start, start + 2.0)])
+        d.front.append(f'<rect x="230" y="{y - 8}" width="400" height="16" rx="8" fill="{TILE}"/>')
+        d.front.append(f'<rect class="bar {grow(d, start, start + 2.0)}" x="230" y="{y - 8}" width="400" height="16" rx="8" fill="{BLUE}"/>')
+        d.front.append(f'<rect x="670" y="{y - 8}" width="120" height="16" rx="8" fill="{TILE}"/>')
+        d.front.append(f'<rect class="bar {grow(d, start + 2.0, start + 2.4)}" x="670" y="{y - 8}" '
+                       f'width="{120 * scores[i]:.0f}" height="16" rx="8" fill="{HEAD}"/>')
+    glow = d.lit([(7.3, 9.1)], .2, .4)
+    d.front.append(f'<g class="{glow}" opacity="0" fill="none" stroke="{GOLD}"><rect x="28" y="136" width="824" height="68" rx="14" '
+                   f'stroke-width="2.5"/></g>')
+    d.text(440, 225, "", 1)
+    d.text(830, 175, "best", 13, GOLD, "end", extra=f' class="{d.lit([(7.3, 9.1)], .2, .4)}" opacity="0"')
+    d.text(440, 300, "Every agent uses the same random seed, so gamma is the only difference. "
+                     "Which value wins is shown for illustration only.", 13)
+    d.save()
+
+
+def _toy_score(rng, settings):
+    """A made-up score, highest near gamma 0.997, learning rate 4e-4 and entropy 0.005."""
+    h = math.log(1 / (1 - settings.gamma))
+    return (60 - 20 * (h - math.log(333)) ** 2 - 10 * math.log(settings.learning_rate / 4e-4) ** 2
+            - 2 * math.log(settings.entropy / 0.005) ** 2 + rng.gauss(0, 3))
+
+
+def tuning_ga():
+    import random
+    from rl.agent import Settings
+    from rl.tuning.space import SearchSpace
+
+    space = SearchSpace({"gamma": [0.98, 0.999], "learning_rate": [5e-5, 1e-3], "entropy": [1e-4, 0.05]})
+    rng = random.Random(11)
+    size, elites, generations = 8, 2, 5
+
+    # Run a small GA, the same way genetic.py does, on the made-up score
+    columns = []  # each: members sorted best first, as (score, settings, origin)
+    members = [(_toy_score(rng, s), s, None) for s in [Settings()] + [space.random(rng) for _ in range(size - 1)]]
+    columns.append(sorted(members, key=lambda m: -m[0]))
+    for _ in range(generations - 1):
+        ranked = columns[-1]
+        new = [(score, settings, ("kept", i)) for i, (score, settings, _) in enumerate(ranked[:elites])]
+        for _ in range(size - elites):
+            pick = lambda: min(rng.sample(range(size), 3))  # best of three, by rank
+            a, b = pick(), pick()
+            child = space.mutate(rng, space.crossover(rng, ranked[a][1], ranked[b][1]), .25)
+            new.append((_toy_score(rng, child), child, ("parents", a, b)))
+        columns.append(sorted(new, key=lambda m: -m[0]))
+
+    step = 2.2
+    total = .5 + step * (generations - 1) + 3.6
+    d = Diagram("tuning-ga", 880, 470, total, "A genetic algorithm: each generation keeps the best two and breeds the rest from good parents")
+    low = min(m[0] for c in columns for m in c)
+    high = max(m[0] for c in columns for m in c)
+    x = lambda g: 90 + 150 * g
+    y = lambda i: 78 + 40 * i
+    stay = total - 1.0
+    for g, column in enumerate(columns):
+        t = .5 + step * g
+        d.text(x(g), 44, f"Generation {g + 1}", 14, TEXT, weight=600)
+        for i, (score, _, origin) in enumerate(column):
+            if origin and origin[0] == "kept":
+                d.back.append(f'<path class="{d.lit([(t - .8, stay)], .3)}" opacity="0" d="M{x(g - 1) + 13} {y(origin[1])}'
+                              f'L{x(g) - 13} {y(i)}" stroke="{GOLD}" stroke-width="2.5"/>')
+            elif origin:
+                for parent in origin[1:]:
+                    d.back.append(f'<path class="{d.lit([(t - .8, stay)], .3)}" opacity="0" d="M{x(g - 1) + 13} {y(parent)}'
+                                  f'L{x(g) - 13} {y(i)}" stroke="{LINE}" stroke-width="1.3"/>')
+            color = blend("#2a3550", HEAD, (score - low) / (high - low))
+            d.front.append(f'<circle class="{d.lit([(t, stay)], .25)}" opacity="0" cx="{x(g)}" cy="{y(i)}" r="12" '
+                           f'fill="{color}" stroke="{BACKDROP}" stroke-width="2"/>')
+    win = .5 + step * (generations - 1) + .8
+    d.front.append(f'<circle class="{d.lit([(win, stay)], .2)}" opacity="0" cx="{x(generations - 1)}" cy="{y(0)}" r="18" '
+                   f'fill="none" stroke="{GOLD}" stroke-width="2.5"/>')
+    d.edge([(x(generations - 1) + 22, y(0)), (735, y(0))], [(win + .2, win + .9)])
+    d.node(805, y(0), 130, 66, "Winner", ["retrained for", "15 million moves"], lit=[(win + .9, stay - .5)])
+
+    # Legend and caption
+    for k in range(6):
+        d.front.append(f'<circle cx="{40 + 22 * k}" cy="412" r="8" fill="{blend("#2a3550", HEAD, k / 5)}"/>')
+    d.text(170, 417, "higher score", 13, anchor="start")
+    d.front.append(f'<path d="M330 412H362" stroke="{GOLD}" stroke-width="2.5"/>')
+    d.text(370, 417, "kept unchanged", 13, anchor="start")
+    d.front.append(f'<path d="M520 412H552" stroke="{LINE}" stroke-width="2"/>')
+    d.text(560, 417, "parents of a child (crossover, then mutation)", 13, anchor="start")
+    d.text(440, 452, "Scores here come from a made-up formula, to show how the method behaves. "
+                     "Each real member trains for 3 million moves.", 13)
+    d.save()
+
+
+def tuning_pbt():
+    import random
+    rng = random.Random(5)
+    names, rounds = 4, 6
+    colors = [HEAD, BLUE, GOLD, "#c48bff"]
+    quality = [1.0, .7, 1.25, .55]  # how good each agent's settings are (made up)
+    skill = [0.0] * names
+    history = []  # per round: (colours used, scores, (winner, loser) or None)
+    for r in range(rounds):
+        used = list(colors)
+        for a in range(names):
+            skill[a] += quality[a] + rng.gauss(0, .35)
+        order = sorted(range(names), key=lambda a: -skill[a])
+        copy = None
+        if r < rounds - 1:
+            best, worst = order[0], order[-1]
+            factor = rng.choice((.8, 1.2))
+            skill[worst], quality[worst] = skill[best], quality[best] * factor
+            colors[worst] = blend(colors[best], TEXT if factor > 1 else BACKDROP, .3)
+            copy = (best, worst)
+        history.append((used, copy))
+
+    step = 2.2
+    total = .4 + step * rounds + 1.6
+    d = Diagram("tuning-pbt", 880, 430, total,
+                "Population-based training: after each round the weakest agent copies the strongest, then changes its settings a little")
+    d.css.append(".bar{transform-box:fill-box;transform-origin:left center}")
+    left, width = 170, 105
+    lanes = [100, 170, 240, 310]
+    for a, y in enumerate(lanes):
+        d.text(150, y + 5, f"agent{a + 1}", 14, TEXT, "end", 600)
+    for r, (used, copy) in enumerate(history):
+        t = .4 + step * r
+        d.text(left + width * (r + .5), 56, f"Round {r + 1}", 14, TEXT, weight=600)
+        for a, y in enumerate(lanes):
+            d.front.append(f'<rect x="{left + width * r + 4}" y="{y - 10}" width="{width - 8}" height="20" rx="8" fill="{TILE}"/>')
+            d.front.append(f'<rect class="bar {grow(d, t, t + 1.2)}" x="{left + width * r + 4}" y="{y - 10}" '
+                           f'width="{width - 8}" height="20" rx="8" fill="{used[a]}"/>')
+        if copy:
+            best, worst = copy
+            x = left + width * (r + 1)
+            down = 1 if lanes[worst] > lanes[best] else -1
+            before = len(d.back)
+            d.edge([(x, lanes[best] + 13 * down), (x, lanes[worst] - 15 * down)], [(t + 1.25, t + 1.95)])
+            # Show the arrow only from when the copy happens
+            line = d.back[before:before + 2]
+            d.back[before:before + 2] = [f'<g class="{d.lit([(t + 1.25, total - .9)], .2)}" opacity="0">' + "".join(line) + "</g>"]
+    last = .4 + step * rounds
+    final_best = max(range(names), key=lambda a: skill[a])
+    y = lanes[final_best]
+    d.front.append(f'<g class="{d.lit([(last - .7, total - .5)], .2)}" opacity="0" fill="none" stroke="{GOLD}" stroke-width="2.5">'
+                   f'<rect x="{left + width * (rounds - 1)}" y="{y - 16}" width="{width}" height="32" rx="12"/></g>')
+    d.text(left + width * rounds + 12, y + 5, "best", 13, GOLD, "start", extra=f' class="{d.lit([(last - .7, total - .5)], .2)}" opacity="0"')
+
+    d.front.append(f'<path d="M40 362V386" stroke="{LINE}" stroke-width="2"/><path d="M0 0L-10 -5.5V5.5Z" fill="{LINE}" transform="translate(40 392) rotate(90)"/>')
+    d.text(58, 380, "the weakest copies the strongest's brain and settings, then each setting is multiplied by 0.8 or 1.2 "
+                    "(the colour shifts)", 13, anchor="start")
+    d.text(440, 418, "Scores here are made up, to show how the method behaves. A real search has 15 rounds of 1 million moves.", 13)
+    d.save()
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    for draw in (pipeline, training_loop, one_move, watching, network, dependencies, decision, hero, conv, learning):
+    for draw in (pipeline, training_loop, one_move, watching, network, dependencies, decision, hero, conv, learning,
+                 tuning, tuning_grid, tuning_ga, tuning_pbt):
         draw()

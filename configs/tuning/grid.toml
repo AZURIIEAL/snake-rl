@@ -1,0 +1,17 @@
+# Grid search: train one full agent per gamma value.
+# About 50 minutes per value on an RTX 3050, so about 2.5 hours in all.
+
+strategy = "grid"
+
+setting = "gamma"
+values = [0.995, 0.998, 0.999]
+moves = 15_000_000   # per agent; the same as the 'snake' run, for a fair comparison
+seed = 0
+
+# The final results also score this existing run on the test games.
+compare_with = "snake"
+
+# Starting values for the settings that aren't being searched
+[settings]
+learning_rate = 2.5e-4
+entropy = 0.01
