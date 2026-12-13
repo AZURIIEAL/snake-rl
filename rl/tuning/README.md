@@ -26,7 +26,7 @@ The times assume 128 games at once and about 5,000 moves a second.
 
 Trains one agent for each value in the list, all with the same random seed, so the setting is the only difference. The agent with the highest validation score wins.
 
-![Three agents with gamma 0.995, 0.998 and 0.999 train one after another. Each gets a validation score, and the best is kept.](../../docs/diagrams/tuning-grid.svg)
+![Three agents with gamma 0.995, 0.998 and 0.999 train one after another. Their real validation scores are 93.1, 116.8 and 121.3 apples, and gamma 0.999 is kept.](../../docs/diagrams/tuning-grid.svg)
 
 ### Genetic algorithm (`genetic.py`)
 
@@ -38,7 +38,7 @@ Trains one agent for each value in the list, all with the same random seed, so t
    - Then every setting is nudged at random (mutation).
 4. After the last generation, the winning settings are retrained for a full run. Short runs favour settings that learn fast early, such as a low gamma, so the full run is the fair test.
 
-![Five generations of eight members. Gold lines carry the best two forward unchanged, and grey lines join each child to its two parents. The best member of the last generation is retrained in full.](../../docs/diagrams/tuning-ga.svg)
+![The real run: five generations of eight members. Gold lines carry the best two forward unchanged, and grey lines join each child to its parents. The best validation score rose from 46.3 to 51.4, and the winner, retrained in full, scored 93.6 on the test games.](../../docs/diagrams/tuning-ga.svg)
 
 ### Population-based training (`pbt.py`)
 
@@ -49,7 +49,7 @@ Several agents train side by side in rounds. After each round, every agent is sc
 
 Bad settings are dropped part-way through instead of being trained to the end, and the settings can change during training. This is based on Jaderberg et al., "Population Based Training of Neural Networks" (DeepMind, 2017).
 
-![Four agents train in rounds. After each round, an arrow shows the weakest copying the strongest, and its colour changes to show its new settings.](../../docs/diagrams/tuning-pbt.svg)
+![The real run: the validation scores of four agents over 15 rounds. After each round a dashed arrow shows the weakest agent copying the strongest. agent1 finishes best at 118.8.](../../docs/diagrams/tuning-pbt.svg)
 
 ## How settings are changed
 

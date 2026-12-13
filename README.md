@@ -14,8 +14,9 @@ Scores over 100 new games, in apples eaten. Filling the board takes 141.
 | After 5 million moves (16 minutes) | 32.1 | 60 |
 | After 15 million moves (49 minutes) | 60.3 | 114 |
 | After 15 million moves, gamma tuned to 0.999 | 116.9 | 141 |
+| After 30 million moves, gamma 0.999 (1 hour 15 minutes) | **132.4** | **141** |
 
-Training ran on an RTX 3050. With the first settings, every test game ended with the snake trapped by its own body, and the average levelled off at around 55 by the end of training. Raising gamma, so the agent plans further ahead, fixed most of that: the tuned agent fills the whole board in 77 of 100 games. See [Finding a better gamma](#finding-a-better-gamma). The trained agents aren't in the repo, since `models/` is excluded.
+Training ran on an RTX 3050. With the first settings, every test game ended with the snake trapped by its own body, and the average levelled off at around 55 by the end of training. Raising gamma, so the agent plans further ahead, fixed most of that: the tuned agent fills the whole board in 77 of 100 games. Training that agent for another 15 million moves raised it to 92 of 100, with the other 8 ending trapped. See [Finding a better gamma](#finding-a-better-gamma). The trained agents aren't in the repo, since `models/` is excluded.
 
 ## Setup
 
@@ -160,6 +161,10 @@ Games that weren't filled or trapped ended by starving: too many moves without a
 
 All three searches agree that 0.99 was too short-sighted, and every winner set gamma to about 0.997 or higher. The simplest search did best. The genetic algorithm also changed the learning rate (to 0.00094) and the entropy (to 0.0006), and judged its members on short 3-million-move runs. That probably favoured settings that learn quickly early on over settings that end up best.
 
+The grid search's winner was still improving, so it was trained on to 30 million moves with the same settings (`--run snake-999 --resume --steps 30000000`). It then averaged 132.4 apples and filled the board in 92 of 100 test games.
+
+The diagrams below show the real runs.
+
 ### How a search runs
 
 1. `rl.tune` reads the strategy's settings file from `configs/tuning/`.
@@ -175,19 +180,23 @@ If a search stops, running the same command again carries on from the last saved
 
 Each generation has 8 members, and each member trains for a short run of 3 million moves. The best 2 carry over unchanged. The other 6 are children: each takes each setting from one of two good parents, then every setting is nudged at random. After 5 generations, the winner is retrained for the full 15 million moves, because short runs favour settings that learn quickly early on.
 
-![Five generations of eight members. Gold lines carry the best two forward unchanged, and grey lines join each child to its two parents. Scores rise over the generations, and the best member of the last generation is retrained in full.](docs/diagrams/tuning-ga.svg)
+![The real run: five generations of eight members. Gold lines carry the best two forward unchanged, and grey lines join each child to its parents. The best validation score rose from 46.3 in generation 1 to 51.4 in generation 3 and stayed there. The winner, retrained for 15 million moves, scored 93.6 on the test games.](docs/diagrams/tuning-ga.svg)
+
+The best score stopped improving after generation 3, and the same two elites led the last three generations, so more generations would probably not have helped.
 
 ### Grid search
 
 Trains one full agent for each of gamma 0.995, 0.998 and 0.999, all with the same random seed, and keeps the best. It answers only the gamma question, but the answer is easy to read.
 
-![Three agents with gamma 0.995, 0.998 and 0.999 train one after another. Each gets a validation score, and the best is kept.](docs/diagrams/tuning-grid.svg)
+![Three agents with gamma 0.995, 0.998 and 0.999 train one after another. Their validation scores are 93.1, 116.8 and 121.3 apples out of 141, and gamma 0.999 is kept. It scored 116.9 on the test games.](docs/diagrams/tuning-grid.svg)
 
 ### Population-based training
 
 Four agents train side by side. After each round of 1 million moves, the weakest copies the strongest agent's brain and settings, then changes each setting by x0.8 or x1.2. Weak settings are dropped part-way through instead of being trained to the end. This is the method DeepMind described in "Population Based Training of Neural Networks" (2017).
 
-![Four agents train in rounds. After each round, an arrow shows the weakest copying the strongest, and its colour changes to show its new settings.](docs/diagrams/tuning-pbt.svg)
+![The real run: the validation scores of four agents over 15 rounds, rising from about 20 to about 110 apples. After each round a dashed arrow shows the weakest agent copying the strongest. In round 13 agent1 falls from 124.9 to 17.5, then copies agent2 and recovers. agent1 finishes best at 118.8, and 111.2 on the test games.](docs/diagrams/tuning-pbt.svg)
+
+PBT also shows how unsteady training can be. In round 13 the leading agent fell from 124.9 apples to 17.5 in a single round, and was rescued only because the weakest agent copies the strongest. A single training run has no such safety net.
 
 [rl/tuning/README.md](rl/tuning/README.md) covers each strategy's options, stopping and resuming, and how to add a new strategy.
 

@@ -49,12 +49,13 @@
   <table>
     <tr><th>Search</th><th>Gamma</th><th>Average apples</th><th>Filled the board</th></tr>
     <tr><td>None (first settings)</td><td>0.99</td><td>60.3</td><td>0 of 100</td></tr>
-    <tr class="win"><td>Grid search</td><td>0.999</td><td>116.9</td><td>77 of 100</td></tr>
+    <tr><td>Grid search</td><td>0.999</td><td>116.9</td><td>77 of 100</td></tr>
     <tr><td>Population-based training</td><td>0.998</td><td>111.2</td><td>65 of 100</td></tr>
     <tr><td>Genetic algorithm</td><td>0.997</td><td>93.6</td><td>31 of 100</td></tr>
+    <tr class="win"><td>Grid search winner, trained on to 30 million moves</td><td>0.999</td><td>132.4</td><td>92 of 100</td></tr>
   </table>
-  <p>Every search pushed gamma up, and the best agent now fills the whole 12 &times; 12 board in
-  77 of 100 test games. The simplest search won.</p>
+  <p>Every search pushed gamma up, and the simplest search won. Trained on for another 15 million
+  moves, its agent now fills the whole 12 &times; 12 board in 92 of 100 test games.</p>
   <div class="links">
     <a class="card" href="look_inside.html">
       <b>Inside the snake's brain &rarr;</b>
