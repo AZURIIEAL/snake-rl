@@ -198,6 +198,7 @@ configs/tuning/  settings for each search strategy
 docs/            pictures for this page
   make_diagrams.py  redraws the animated diagrams
   look_inside.html  a guided look inside the trained network
+  index.html        front page of the GitHub Pages site
 models/          saved agents (created by training, not in git)
 logs/            training graphs (created by training, not in git)
 ```

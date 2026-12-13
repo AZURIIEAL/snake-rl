@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>snake-rl</title>
+<style>
+  body { background:#0d111c; color:#ecf1fa; font:16px/1.6 system-ui, sans-serif; margin:0; }
+  main { max-width:760px; margin:auto; padding:48px 24px 80px; }
+  h1 { font-size:34px; margin:0 0 6px; }
+  p { color:#c4cde0; }
+  .lead { color:#9aa7c2; font-size:18px; margin-top:0; }
+  img { width:100%; border-radius:10px; margin:20px 0; }
+  .links { display:grid; gap:12px; margin-top:24px; }
+  a.card { display:block; background:#151b2b; border-radius:10px; padding:16px 20px;
+           color:#ecf1fa; text-decoration:none; border-left:3px solid #ffcd60; }
+  a.card:hover { background:#1f283d; }
+  a.card b { font-size:18px; }
+  a.card span { display:block; color:#9aa7c2; font-size:14px; margin-top:2px; }
+  a.card.repo { border-color:#6ef5aa; }
+</style>
+</head>
+<body>
+<main>
+  <h1>snake-rl</h1>
+  <p class="lead">An agent that taught itself to play Snake with reinforcement learning.</p>
+  <img src="diagrams/hero.svg" alt="The trained agent playing Snake: it eats 42 apples in 420 moves.">
+  <p>Nobody told the snake how to play. It started by moving at random, scored +1 for each apple
+  and -1 for dying, and after 15 million moves it eats about 60 apples a game.</p>
+  <div class="links">
+    <a class="card" href="look_inside.html">
+      <b>Inside the snake's brain &rarr;</b>
+      <span>Four simple experiments on what the trained network's filters learned, explained for beginners.</span>
+    </a>
+    <a class="card repo" href="https://github.com/AZURIIEAL/snake-rl">
+      <b>The code on GitHub &rarr;</b>
+      <span>The game, the training setup, and diagrams of how the agent picks moves and learns.</span>
+    </a>
+  </div>
+</main>
+</body>
+</html>
