@@ -37,6 +37,7 @@ python -m rl.train --resume              continue a stopped run
 python -m rl.train --run g995 --gamma 0.995   a new run with different settings
 python -m rl.tune --strategy grid        search for better settings (also: ga, pbt)
 python -m rl.evaluate --run snake        score the agent over 100 games
+python -m rl.look_inside                 see what the network's filters learned
 python -m game.play --player ai          watch the trained agent
 tensorboard --logdir logs                view training graphs
 ```
@@ -112,6 +113,25 @@ After a batch of games, PPO looks back at each move and compares the value head'
 
 ![Two real moves. In the first, the value head guessed 3.5 and the move turned out to be worth 5.0, so the move becomes more likely. In the second it guessed 7.0, but the snake was trapped 10 moves later and the target was 3.2, so the move becomes less likely.](docs/diagrams/learning.svg)
 
+## Looking inside the network
+
+[docs/look_inside.html](docs/look_inside.html) looks inside the trained agent's first convolutional layer with four simple methods, and explains each one for someone new to neural networks:
+
+1. **Read the weights**: draws the 45 weights of each of the 64 filters, and works through one filter's sum by hand.
+2. **Activation maps**: shows where each filter fires on a real board.
+3. **What excites each filter**: from 27,490 positions in 32 games, the ones where each filter fires hardest.
+4. **Switch it off**: zeroes one filter at a time and counts the apples lost.
+
+The agent averaged 65.9 apples in these games. Switching off any one filter cost at most 17 apples, and only 6 filters cost more than luck could explain, so what the agent knows is spread across many filters.
+
+GitHub shows HTML files as source code, so download the file and open it in a browser. To redraw it from your own trained agent:
+
+```
+python -m rl.look_inside --out docs/look_inside.html
+```
+
+The first run plays the games, about 10 minutes on an RTX 3050. The results are saved in `models/`, so later runs redraw the page in a second.
+
 ## Finding a better gamma
 
 Every test game so far ends with the snake trapped by its own body. Gamma sets how far ahead the agent plans: at 0.99 a reward counts for about a third as much if it's 100 moves away. A trap is often set long before the snake dies, so the agent may not be looking far enough ahead to avoid it.
@@ -170,12 +190,14 @@ rl/              training
   train.py       trains the agent
   live.py        shows the agent playing while it trains
   evaluate.py    scores the agent
+  look_inside.py shows what the network's filters learned
   agent.py       builds agents; settings that can be tuned
   tune.py        searches for better settings; see rl/tuning/README.md
   tuning/        the search strategies
 configs/tuning/  settings for each search strategy
 docs/            pictures for this page
   make_diagrams.py  redraws the animated diagrams
+  look_inside.html  a guided look inside the trained network
 models/          saved agents (created by training, not in git)
 logs/            training graphs (created by training, not in git)
 ```
