@@ -18,6 +18,12 @@
   a.card b { font-size:18px; }
   a.card span { display:block; color:#9aa7c2; font-size:14px; margin-top:2px; }
   a.card.repo { border-color:#6ef5aa; }
+  h2 { font-size:22px; margin:36px 0 6px; }
+  li { color:#c4cde0; margin:4px 0; } b { color:#ecf1fa; }
+  table { border-collapse:collapse; width:100%; margin:16px 0; font-size:15px; }
+  th, td { text-align:left; padding:8px 12px; border-bottom:1px solid #1f283d; }
+  th { color:#9aa7c2; font-weight:500; }
+  tr.win td { color:#6ef5aa; font-weight:600; }
 </style>
 </head>
 <body>
@@ -26,7 +32,29 @@
   <p class="lead">An agent that taught itself to play Snake with reinforcement learning.</p>
   <img src="diagrams/hero.svg" alt="The trained agent playing Snake: it eats 42 apples in 420 moves.">
   <p>Nobody told the snake how to play. It started by moving at random, scored +1 for each apple
-  and -1 for dying, and after 15 million moves it eats about 60 apples a game.</p>
+  and -1 for dying, and after 15 million moves it ate about 60 apples a game. But it always ended up
+  trapping itself.</p>
+
+  <h2>Finding the best gamma</h2>
+  <p><b>Gamma</b> sets how far ahead the snake plans. At 0.99, an apple 100 moves away counts for only
+  about a third, and a trap is often set long before the snake dies. So we searched for a better gamma
+  three different ways:</p>
+  <ul>
+    <li><b>Grid search</b>: train a full agent for each of 0.995, 0.998 and 0.999, and keep the best.</li>
+    <li><b>Genetic algorithm</b>: 5 generations of 8 agents. The best survive, and the rest are children
+      that mix two good parents' settings, with small random changes.</li>
+    <li><b>Population-based training</b>: 4 agents train side by side. Every round, the weakest copies
+      the strongest and tweaks its settings.</li>
+  </ul>
+  <table>
+    <tr><th>Search</th><th>Gamma</th><th>Average apples</th><th>Filled the board</th></tr>
+    <tr><td>None (first settings)</td><td>0.99</td><td>60.3</td><td>0 of 100</td></tr>
+    <tr class="win"><td>Grid search</td><td>0.999</td><td>116.9</td><td>77 of 100</td></tr>
+    <tr><td>Population-based training</td><td>0.998</td><td>111.2</td><td>65 of 100</td></tr>
+    <tr><td>Genetic algorithm</td><td>0.997</td><td>93.6</td><td>31 of 100</td></tr>
+  </table>
+  <p>Every search pushed gamma up, and the best agent now fills the whole 12 &times; 12 board in
+  77 of 100 test games. The simplest search won.</p>
   <div class="links">
     <a class="card" href="look_inside.html">
       <b>Inside the snake's brain &rarr;</b>

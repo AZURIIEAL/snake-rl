@@ -13,8 +13,9 @@ Scores over 100 new games, in apples eaten. Filling the board takes 141.
 | Random legal moves | 2.9 | 12 |
 | After 5 million moves (16 minutes) | 32.1 | 60 |
 | After 15 million moves (49 minutes) | 60.3 | 114 |
+| After 15 million moves, gamma tuned to 0.999 | 116.9 | 141 |
 
-Training ran on an RTX 3050. Every test game ended with the snake trapped by its own body, and the average levelled off at around 55 by the end of training. The trained agent isn't in the repo, since `models/` is excluded.
+Training ran on an RTX 3050. With the first settings, every test game ended with the snake trapped by its own body, and the average levelled off at around 55 by the end of training. Raising gamma, so the agent plans further ahead, fixed most of that: the tuned agent fills the whole board in 77 of 100 games. See [Finding a better gamma](#finding-a-better-gamma). The trained agents aren't in the repo, since `models/` is excluded.
 
 ## Setup
 
@@ -134,7 +135,7 @@ The first run plays the games, about 10 minutes on an RTX 3050. The results are 
 
 ## Finding a better gamma
 
-Every test game so far ends with the snake trapped by its own body. Gamma sets how far ahead the agent plans: at 0.99 a reward counts for about a third as much if it's 100 moves away. A trap is often set long before the snake dies, so the agent may not be looking far enough ahead to avoid it.
+With the first settings, every test game ended with the snake trapped by its own body. Gamma sets how far ahead the agent plans: at 0.99 a reward counts for about a third as much if it's 100 moves away. A trap is often set long before the snake dies, so the agent may not be looking far enough ahead to avoid it.
 
 The main search uses a **genetic algorithm**. It tunes gamma together with the learning rate and entropy, because the best gamma can depend on the other two. Two simpler strategies are included for comparison. All three follow the same interface, so you pick one with `--strategy`:
 
@@ -144,7 +145,20 @@ python -m rl.tune --strategy grid    try three gamma values (about 2.5 hours)
 python -m rl.tune --strategy pbt     population-based training (about 3.5 hours)
 ```
 
-No search has been run yet. The results will be added here.
+### Results
+
+All three searches have been run. Each winner was trained for the full 15 million moves and scored on the same 100 test games:
+
+| Search | Gamma found | Average apples | Filled the board | Trapped |
+|---|---|---|---|---|
+| None (first settings) | 0.99 | 60.3 | 0 | 100 |
+| Grid search | **0.999** | **116.9** | **77** | 15 |
+| Population-based training | 0.998 | 111.2 | 65 | 34 |
+| Genetic algorithm | 0.997 | 93.6 | 31 | 64 |
+
+Games that weren't filled or trapped ended by starving: too many moves without an apple.
+
+All three searches agree that 0.99 was too short-sighted, and every winner set gamma to about 0.997 or higher. The simplest search did best. The genetic algorithm also changed the learning rate (to 0.00094) and the entropy (to 0.0006), and judged its members on short 3-million-move runs. That probably favoured settings that learn quickly early on over settings that end up best.
 
 ### How a search runs
 
