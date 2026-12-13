@@ -115,7 +115,7 @@ After a batch of games, PPO looks back at each move and compares the value head'
 
 ## Looking inside the network
 
-[docs/look_inside.html](docs/look_inside.html) looks inside the trained agent's first convolutional layer with four simple methods, and explains each one for someone new to neural networks:
+**[Open the page](https://azuriieal.github.io/snake-rl/look_inside.html)**. It looks inside the trained agent's first convolutional layer with four simple methods, and explains each one for someone new to neural networks:
 
 1. **Read the weights**: draws the 45 weights of each of the 64 filters, and works through one filter's sum by hand.
 2. **Activation maps**: shows where each filter fires on a real board.
@@ -124,7 +124,7 @@ After a batch of games, PPO looks back at each move and compares the value head'
 
 The agent averaged 65.9 apples in these games. Switching off any one filter cost at most 17 apples, and only 6 filters cost more than luck could explain, so what the agent knows is spread across many filters.
 
-GitHub shows HTML files as source code, so download the file and open it in a browser. To redraw it from your own trained agent:
+The page is [docs/look_inside.html](docs/look_inside.html), published with GitHub Pages from the `docs/` folder. To redraw it from your own trained agent:
 
 ```
 python -m rl.look_inside --out docs/look_inside.html
