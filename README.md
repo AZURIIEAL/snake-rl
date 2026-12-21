@@ -16,7 +16,7 @@ Scores over 100 new games, in apples eaten. Filling the board takes 141.
 | After 15 million moves, gamma tuned to 0.999 | 116.9 | 141 |
 | After 30 million moves, gamma 0.999 (1 hour 15 minutes) | **132.4** | **141** |
 
-Training ran on an RTX 3050. With the first settings, every test game ended with the snake trapped by its own body, and the average levelled off at around 55 by the end of training. Raising gamma, so the agent plans further ahead, fixed most of that: the tuned agent fills the whole board in 77 of 100 games. Training that agent for another 15 million moves raised it to 92 of 100, with the other 8 ending trapped. See [Finding a better gamma](#finding-a-better-gamma). The trained agents aren't in the repo, since `models/` is excluded.
+Training ran on an RTX 3050. With the first settings, every test game ended with the snake trapped by its own body, and the average levelled off at around 55 by the end of training. Raising gamma, so the agent plans further ahead, fixed most of that: the tuned agent fills the whole board in 77 of 100 games. Training that agent for another 15 million moves raised it to 92 of 100, with the other 8 ending trapped. See [Finding a better gamma](#finding-a-better-gamma). The trained agents can be [downloaded](#download-the-trained-agents).
 
 ## Setup
 
@@ -27,6 +27,18 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
+
+### Download the trained agents
+
+To skip training, download the best agent (30 MB) from the [v1.0 release](https://github.com/AZURIIEAL/snake-rl/releases/tag/v1.0). Run this in the project folder:
+
+```
+mkdir models\snake-999
+curl.exe -L "https://github.com/AZURIIEAL/snake-rl/releases/download/v1.0/snake-999.zip" -o models\snake-999\latest.zip
+python -m game.play --player ai --run snake-999
+```
+
+Don't unzip the file, because the game loads it as it is. The release also has the other agents from the results table and the gamma search. Each one goes in `models\<name>\latest.zip`.
 
 ## Commands
 
@@ -222,7 +234,7 @@ docs/            pictures for this page
   make_diagrams.py  redraws the animated diagrams
   look_inside.html  a guided look inside the trained network
   index.html        front page of the GitHub Pages site
-models/          saved agents (created by training, not in git)
+models/          saved agents (from training or the release, not in git)
 logs/            training graphs (created by training, not in git)
 ```
 
