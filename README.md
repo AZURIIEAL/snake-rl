@@ -4,6 +4,8 @@ Training an agent to play Snake with reinforcement learning. The agent uses Mask
 
 ![The trained agent playing Snake: it eats 42 apples in 420 moves, and the apple counter and progress bar go up as it does.](docs/diagrams/hero.svg)
 
+**[Watch it play in your browser](https://azuriieal.github.io/snake-rl/play.html)**: the trained network picks every move live, with nothing to install. You can also take over and play yourself.
+
 ## Results
 
 Scores over 100 new games, in apples eaten. Filling the board takes 141.
@@ -53,8 +55,28 @@ python -m rl.tune --strategy grid        search for better settings (also: ga, p
 python -m rl.evaluate --run snake        score the agent over 100 games
 python -m rl.look_inside                 see what the network's filters learned
 python -m game.play --player ai          watch the trained agent
+python -m rl.export_web                  update the browser page's network (see below)
+python -m pytest tests                   check the browser page's rules match the game's
 tensorboard --logdir logs                view training graphs
 ```
+
+## Playing in the browser
+
+[docs/play.html](docs/play.html) runs the game and the trained network in a web browser, published with GitHub Pages at **[azuriieal.github.io/snake-rl/play.html](https://azuriieal.github.io/snake-rl/play.html)**.
+
+- **The network** is exported from `models/snake-999` to [docs/play/network.onnx](docs/play/network.onnx), a 5 MB file in the ONNX format. The page runs it with [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/), so nothing is sent to a server. The weights are stored in half precision to halve the download, and the exported network still picks the same move as the original on every move of the test games.
+- **The rules and the observation** are copied into JavaScript in [docs/play/snake.js](docs/play/snake.js). `tests/test_web.py` plays the same 20 games with both copies, using the same random numbers, and checks the board and the agent's view match after every move.
+- **The graphics** in [docs/play/view.js](docs/play/view.js) are a copy of `game/view.py` that draws on a canvas, so the page looks like the desktop game.
+- **Each move** works as in `rl/evaluate.py`: the network scores the four directions, moves into a wall or the body are blocked, and the best-scoring move left is played.
+
+To put a different agent on the page, export it and commit the new `network.onnx`:
+
+```
+pip install onnx onnxscript
+python -m rl.export_web --run snake-999
+```
+
+If you change `game/rules.py` or the observation in `rl/env.py`, change `docs/play/snake.js` to match, and run `python -m pytest tests` (it needs [Node.js](https://nodejs.org)).
 
 ## How the agent learns
 
@@ -226,13 +248,17 @@ rl/              training
   live.py        shows the agent playing while it trains
   evaluate.py    scores the agent
   look_inside.py shows what the network's filters learned
+  export_web.py  exports the network for the browser page
   agent.py       builds agents; settings that can be tuned
   tune.py        searches for better settings; see rl/tuning/README.md
   tuning/        the search strategies
 configs/tuning/  settings for each search strategy
-docs/            pictures for this page
+tests/           checks that the browser page's rules match the game's
+docs/            pictures for this page, and the GitHub Pages site
   make_diagrams.py  redraws the animated diagrams
   look_inside.html  a guided look inside the trained network
+  play.html         watch the agent play in the browser
+  play/             the page's game, graphics and network
   index.html        front page of the GitHub Pages site
 models/          saved agents (from training or the release, not in git)
 logs/            training graphs (created by training, not in git)
